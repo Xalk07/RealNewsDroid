@@ -67,16 +67,12 @@ Russian localization and support **Android 4.4+ (API 19+)**.
 | `https://cbr.ru/rss/RssCurrency` | plain-text description, each currency on its own line; UTF-8 BOM | parses, lines preserved |
 | `https://forum.zoneofgames.ru/discover/22.xml/` | minimal RSS 2.0, no namespace declarations, short escaped title («Русификаторы»), CDATA links with `&`, trailing slash | parses, full titles decoded |
 
-## Screenshots 
-![Light theme.](Preview%20images/light.jpg)
-Light theme.
+## Screenshots
+<img src="Preview%20images/light.jpg" alt="Light theme." width="50%">
 
+<img src="Preview%20images/black.jpg" alt="Black theme." width="50%">
 
-![Black theme.](Preview%20images/black.jpg)
-Black theme.
-
-![Eink theme.](Preview%20images/eink.jpg)
-Eink theme.
+<img src="Preview%20images/eink.jpg" alt="Eink theme." width="50%">
 
 ## Download
 

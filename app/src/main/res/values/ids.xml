@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="row_icon" />
+    <item type="id" name="row_title" />
+    <item type="id" name="row_detail" />
+    <item type="id" name="row_badge" />
+    <item type="id" name="row_image" />
+    <item type="id" name="row_move" />
+    <item type="id" name="row_move_up" />
+    <item type="id" name="row_move_down" />
+    <item type="id" name="row_index" />
+</resources>

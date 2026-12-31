@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- General -->
+    <string name="app_name">RealNewsDroid</string>
+    <string name="feeds">Kanály</string>
+    <string name="articles">Články</string>
+    <string name="all_unread">Všechny nepřečtené</string>
+    <string name="starred">S hvězdičkou</string>
+    <string name="add_feed">Přidat kanál</string>
+    <string name="edit_feed">Upravit kanál</string>
+    <string name="feed_details">Podrobnosti kanálu</string>
+    <string name="cancel">Zrušit</string>
+    <string name="save">Uložit</string>
+    <string name="delete">Smazat</string>
+    <string name="edit">Upravit</string>
+    <string name="done">Hotovo</string>
+    <string name="close">Zavřít</string>
+    <string name="refresh">Aktualizovat</string>
+    <string name="settings">Nastavení</string>
+    <string name="ok">OK</string>
+    <string name="retry">Zkusit znovu</string>
+    <string name="open_articles">Otevřít články</string>
+    <string name="copy_error">Zkopírovat chybu</string>
+    <string name="copied_to_clipboard">Zkopírováno do schránky</string>
+    <string name="error">Chyba</string>
+    <string name="feed_error">Kanál se nepodařilo aktualizovat</string>
+
+    <!-- Feed list -->
+    <string name="no_feeds">Žádné kanály</string>
+    <string name="no_feeds_hint">Klepnutím na + přidáte RSS nebo Atom kanál.</string>
+    <string name="feed_sync_error">Chyba synchronizace kanálu</string>
+    <string name="updated">Aktualizováno: %s</string>
+
+    <!-- Add / edit feed -->
+    <string name="feed_url_placeholder">https://example.com/ (nebo URL kanálu)</string>
+    <string name="feed_title_optional">Název kanálu (volitelné)</string>
+    <string name="category_optional">Kategorie (volitelné)</string>
+    <string name="favicon_background">Šedé pozadí ikony</string>
+    <string name="find_feed">Najít</string>
+    <string name="feed_found">Kanál nalezen!</string>
+    <string name="choose_feed">Vyberte kanál:</string>
+    <string name="no_feed_found">Nenalezeno</string>
+    <string name="no_feed_found_message">Na této adrese nebyl nalezen žádný RSS nebo Atom kanál.</string>
+    <string name="enter_feed_url">Zadejte platnou adresu URL kanálu.</string>
+    <string name="popular_feeds">Oblíbené kanály (klepněte pro použití)</string>
+
+    <!-- Article list -->
+    <string name="search_articles">Hledat články…</string>
+    <string name="mark_all_as_read">Označit vše jako přečtené</string>
+    <string name="no_articles">Žádné články</string>
+    <string name="untitled">(Bez názvu)</string>
+
+    <!-- Article -->
+    <string name="open_in_browser">Otevřít v prohlížeči</string>
+    <string name="copy_link">Kopírovat odkaz</string>
+    <string name="all_fields">Všechna pole</string>
+    <string name="metadata">Metadata</string>
+    <string name="appearance">Vzhled</string>
+    <string name="share">Sdílet</string>
+    <string name="fulltext">Celý text</string>
+    <string name="original">Původní</string>
+    <string name="extracting">Načítání…</string>
+    <string name="extraction_failed">Celý článek se z webové stránky nepodařilo extrahovat.</string>
+    <string name="no_link_in_article">Tento článek neobsahuje odkaz na webovou stránku.</string>
+    <string name="source">Zdroj</string>
+    <string name="by_author">od %s</string>
+    <string name="attachment">Příloha</string>
+    <string name="download_attachment">Otevřít přílohu</string>
+
+    <!-- Appearance dialog -->
+    <string name="reader_theme">Motiv čtečky</string>
+    <string name="theme">Motiv</string>
+    <string name="theme_light">Světlý</string>
+    <string name="theme_black">Černý</string>
+    <string name="theme_eink">E-ink</string>
+    <string name="theme_auto">Automaticky (podle aplikace)</string>
+    <string name="theme_sepia">Sépie</string>
+    <string name="theme_night">Noc</string>
+    <string name="theme_day">Den</string>
+    <string name="font_size">Velikost písma</string>
+    <string name="font_family">Písmo</string>
+    <string name="font_serif">Patkové</string>
+    <string name="font_sans">Bezpatkové</string>
+    <string name="font_mono">Neproporcionální</string>
+    <string name="font_system">Systémové</string>
+
+    <!-- Settings -->
+    <string name="storage_and_cache">Úložiště a mezipaměť</string>
+    <string name="image_cache_size">Velikost mezipaměti obrázků</string>
+    <string name="clear_cache">Vymazat mezipaměť obrázků</string>
+    <string name="cache_cleared">Mezipaměť obrázků vymazána.</string>
+    <string name="article_retention">Uchovávání článků</string>
+    <string name="keep_articles">Uchovávat články</string>
+    <string name="days7">7 dní</string>
+    <string name="days14">14 dní</string>
+    <string name="days30">30 dní</string>
+        <string name="days_fmt">%d dní</string>
+    <string name="days_forever">Navždy</string>
+    <string name="max_items_per_feed">Max. článků na kanál</string>
+    <string name="unlimited">Bez omezení</string>
+    <string name="items_fmt">%d položek</string>
+    <string name="network">Síť</string>
+    <string name="network_timeout">Časový limit sítě</string>
+    <string name="seconds_fmt">%d s</string>
+    <string name="about">O aplikaci RealNewsDroid</string>
+    <string name="version">Verze</string>
+    <string name="language_note">Jazyk odpovídá nastavení systému.</string>
+    <string name="app_about">RSS a Atom čtečka s podporou všech polí XML metadat. Port aplikace RealNews pro iOS 6 na Android.</string>
+
+    <!-- Pull to refresh / refresh states -->
+    <string name="ptr_pulling">Potáhněte pro aktualizaci…</string>
+    <string name="ptr_release">Uvolněte pro aktualizaci</string>
+    <string name="ptr_refreshing">Aktualizace…</string>
+    <string name="already_refreshing">Aktualizace již probíhá</string>
+
+    <!-- Relative times -->
+    <string name="rel_just_now">právě teď</string>
+    <string name="rel_min_ago">před %d min</string>
+    <string name="rel_hour_ago">před %d h</string>
+    <string name="rel_day_ago">před %d d</string>
+
+    <!-- Language picker -->
+    <string name="language">Jazyk</string>
+    <string name="lang_system">Systémový</string>
+    <string name="reorder_feeds">Uspořádat kanály</string>
+</resources>

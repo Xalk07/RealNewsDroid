@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0, user-scalable=yes">
+    <title>__TITLE__</title>
+    <style type="text/css">
+        * { -webkit-box-sizing: border-box; box-sizing: border-box; }
+        html, body {
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow-x: hidden !important;
+            -webkit-text-size-adjust: 100%;
+        }
+        body {
+            font-family: __FONT_FAMILY__;
+            font-size: __FONT_SIZE__px;
+            line-height: 1.58;
+            margin: 0;
+            padding: 14px 16px 40px 16px;
+            word-wrap: break-word;
+            word-break: break-word;
+            -webkit-transition: background-color 0.2s ease, color 0.2s ease;
+        }
+        svg { display: none !important; }
+
+        @media (min-width: 600px) {
+            body { padding: 24px 24px 60px 24px; line-height: 1.62; }
+            h1.title { font-size: 26px; line-height: 1.3; }
+        }
+
+        .article-header {
+            border-bottom: 1px solid #d3d3d3;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+        }
+        h1.title {
+            font-size: 22px;
+            font-weight: bold;
+            line-height: 1.3;
+            margin: 0 0 8px 0;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+        }
+        .meta-bar { font-size: 13px; line-height: 1.4; }
+        .meta-bar a { text-decoration: none; font-weight: 600; }
+        .meta-bar .author { font-weight: 600; }
+        .article-content {
+            line-height: 1.62;
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow-x: hidden !important;
+            word-wrap: break-word !important;
+            word-break: break-word !important;
+        }
+        .article-content * { max-width: 100% !important; word-wrap: break-word !important; }
+        .article-content table {
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow-x: auto !important;
+            border-collapse: collapse;
+        }
+        .article-content iframe, .article-content embed, .article-content object, .article-content video {
+            max-width: 100% !important; height: auto !important;
+        }
+        .article-content p { margin: 0 0 14px 0; }
+        .article-content img {
+            max-width: 100% !important;
+            height: auto !important;
+            display: block;
+            margin: 14px auto;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+            cursor: pointer;
+        }
+        .article-content a { text-decoration: underline; }
+        .article-content blockquote {
+            margin: 14px 0;
+            padding: 8px 14px;
+            border-left: 4px solid #007aff;
+            font-style: italic;
+            border-radius: 2px;
+        }
+        .article-content pre, .article-content code {
+            font-family: "Courier New", Courier, monospace;
+            padding: 2px 5px;
+            border-radius: 3px;
+            font-size: 14px;
+        }
+        .article-content pre { padding: 10px 12px; overflow-x: auto; white-space: pre-wrap; }
+        /* Plain-text content (e.g. the CBR currency feed): line breaks matter */
+        .article-content .plain {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            word-break: break-word;
+        }
+        .enclosure-box {
+            border-radius: 6px;
+            padding: 10px 14px;
+            margin: 14px 0;
+            font-size: 14px;
+        }
+        .enclosure-box a { font-weight: bold; text-decoration: none; }
+        .fulltext-badge {
+            display: inline-block;
+            background: #4a75a0;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: bold;
+            padding: 2px 7px;
+            border-radius: 10px;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .extradata-section { margin-top: 28px; padding-top: 16px; border-top: 2px dashed #cccccc; }
+        .extradata-title {
+            font-size: 13px; font-weight: bold; text-transform: uppercase;
+            letter-spacing: 0.5px; margin-bottom: 8px;
+        }
+        table.extradata {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 13px;
+            border-radius: 4px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+        table.extradata th, table.extradata td {
+            padding: 7px 10px;
+            text-align: left;
+            vertical-align: top;
+            word-wrap: break-word;
+            word-break: break-all;
+            overflow-wrap: anywhere;
+        }
+        table.extradata td.key { font-weight: bold; width: 32%; word-break: break-all; }
+        table.extradata td.val { width: 68%; word-break: break-word; overflow-wrap: anywhere; }
+
+        /* THEME: DAY (default) */
+        body.theme-day { background-color: #f7f7f7; color: #222222; }
+        body.theme-day h1.title { color: #111111; text-shadow: 0 1px 0 rgba(255,255,255,0.8); }
+        body.theme-day .article-header { border-bottom-color: #d3d3d3; }
+        body.theme-day .meta-bar { color: #666666; }
+        body.theme-day .meta-bar a { color: #0066cc; }
+        body.theme-day .article-content a { color: #0066cc; }
+        body.theme-day .article-content blockquote { background-color: #eef3f8; border-left-color: #007aff; color: #444444; }
+        body.theme-day .article-content pre, body.theme-day .article-content code { background: #e9e9e9; color: #222; }
+        body.theme-day .enclosure-box { background: #e8eef7; border: 1px solid #c2d4ea; color: #222; }
+        body.theme-day .enclosure-box a { color: #0055aa; }
+        body.theme-day .extradata-title { color: #666666; }
+        body.theme-day table.extradata { background: #ffffff; border: 1px solid #dcdcdc; }
+        body.theme-day table.extradata td { border-bottom: 1px solid #eeeeee; }
+        body.theme-day table.extradata tr:nth-child(even) { background-color: #fafafa; }
+        body.theme-day table.extradata td.key { color: #444444; }
+        body.theme-day table.extradata td.val { color: #222222; }
+
+        /* THEME: SEPIA */
+        body.theme-sepia { background-color: #fbf0d9; color: #382e1e; }
+        body.theme-sepia h1.title { color: #251c0e; text-shadow: 0 1px 0 rgba(255,255,255,0.5); }
+        body.theme-sepia .article-header { border-bottom-color: #dfd2b5; }
+        body.theme-sepia .meta-bar { color: #7a6a52; }
+        body.theme-sepia .meta-bar a { color: #8c4c16; }
+        body.theme-sepia .article-content a { color: #8c4c16; }
+        body.theme-sepia .article-content blockquote { background-color: #f3e5c7; border-left-color: #b0753b; color: #4a3a24; }
+        body.theme-sepia .article-content pre, body.theme-sepia .article-content code { background: #eee0c0; color: #382e1e; }
+        body.theme-sepia .enclosure-box { background: #f4e7cd; border: 1px solid #dfd1b3; color: #382e1e; }
+        body.theme-sepia .enclosure-box a { color: #8c4c16; }
+        body.theme-sepia .extradata-section { border-top-color: #dfd2b5; }
+        body.theme-sepia .extradata-title { color: #7a6a52; }
+        body.theme-sepia table.extradata { background: #f6ecd3; border: 1px solid #dfd0b2; }
+        body.theme-sepia table.extradata td { border-bottom: 1px solid #ebdcb8; }
+        body.theme-sepia table.extradata tr:nth-child(even) { background-color: #fbf3df; }
+        body.theme-sepia table.extradata td.key { color: #5a472c; }
+        body.theme-sepia table.extradata td.val { color: #382e1e; }
+
+        /* THEME: NIGHT */
+        body.theme-night { background-color: #1a1a1c; color: #c8c8cc; }
+        body.theme-night h1.title { color: #f5f5f7; text-shadow: none; }
+        body.theme-night .article-header { border-bottom-color: #333338; }
+        body.theme-night .meta-bar { color: #8e8e93; }
+        body.theme-night .meta-bar a { color: #5ea3ff; }
+        body.theme-night .article-content a { color: #5ea3ff; }
+        body.theme-night .article-content blockquote { background-color: #242429; border-left-color: #5ea3ff; color: #a0a0a5; }
+        body.theme-night .article-content pre, body.theme-night .article-content code { background: #28282e; color: #d1d1d6; }
+        body.theme-night .enclosure-box { background: #25252b; border: 1px solid #383842; color: #d1d1d6; }
+        body.theme-night .enclosure-box a { color: #5ea3ff; }
+        body.theme-night .extradata-section { border-top-color: #333338; }
+        body.theme-night .extradata-title { color: #8e8e93; }
+        body.theme-night table.extradata { background: #222226; border: 1px solid #38383e; }
+        body.theme-night table.extradata td { border-bottom: 1px solid #2e2e34; }
+        body.theme-night table.extradata tr:nth-child(even) { background-color: #28282d; }
+        body.theme-night table.extradata td.key { color: #9c9ca0; }
+        body.theme-night table.extradata td.val { color: #c8c8cc; }
+
+        /* THEME: E-INK - adapted for electronic paper, following the
+           ink-display rules: pure black on white, links underlined in the
+           text color instead of blue, no gradients/shadows/text shadows,
+           plain outlines instead of shadows, grayscale images, monochrome
+           emoji (grayscale filter over the content), and a fixed pager bar
+           at the bottom with page-up/page-down arrows and a page counter. */
+        body.theme-eink { background-color: #ffffff; color: #000000; }
+        body.theme-eink h1.title { color: #000000; text-shadow: none; }
+        body.theme-eink .article-header { border-bottom: 2px solid #000000; }
+        body.theme-eink .meta-bar { color: #000000; }
+        body.theme-eink .meta-bar a {
+            color: #000000;
+            text-decoration: underline !important;
+            -webkit-text-decoration-color: currentColor;
+            text-decoration-color: currentColor;
+        }
+        body.theme-eink .article-content a {
+            color: #000000;
+            text-decoration: underline !important;
+            -webkit-text-decoration-color: currentColor;
+            text-decoration-color: currentColor;
+        }
+        body.theme-eink .article-content .author { color: #000000; }
+        /* Grayscale over the content block only: the filter would turn the
+           fixed pager bar into part of this stacking context otherwise.
+           This makes images, colored emoji and any colored glyph pure
+           grayscale, exactly what an e-ink panel can show. */
+        body.theme-eink .page {
+            -webkit-filter: grayscale(1);
+            filter: grayscale(1);
+        }
+        body.theme-eink .article-content blockquote {
+            background-color: #ffffff;
+            border: 1px dotted #000000;
+            border-left: 3px solid #000000;
+            border-radius: 0;
+            color: #000000;
+            font-style: normal;
+        }
+        body.theme-eink .article-content pre, body.theme-eink .article-content code {
+            background: #ffffff;
+            border: 1px solid #000000;
+            border-radius: 0;
+            color: #000000;
+        }
+        body.theme-eink .enclosure-box {
+            background: #ffffff;
+            border: 1px solid #000000;
+            border-radius: 0;
+            color: #000000;
+        }
+        body.theme-eink .enclosure-box a { color: #000000; text-decoration: underline; }
+        body.theme-eink .fulltext-badge {
+            background: #ffffff;
+            color: #000000;
+            border: 1px solid #000000;
+            border-radius: 0;
+        }
+        body.theme-eink .extradata-section { border-top: 2px solid #000000; }
+        body.theme-eink .extradata-title { color: #000000; }
+        body.theme-eink table.extradata { background: #ffffff; border: 1px solid #000000; box-shadow: none; border-radius: 0; }
+        body.theme-eink table.extradata td { border-bottom: 1px solid #000000; }
+        body.theme-eink table.extradata tr:nth-child(even) { background-color: #ffffff; }
+        body.theme-eink table.extradata td.key { color: #000000; }
+        body.theme-eink table.extradata td.val { color: #000000; }
+        body.theme-eink .article-content img {
+            box-shadow: none;
+            border-radius: 0;
+            border: 1px solid #000000;
+        }
+        body.theme-eink { padding-bottom: 84px; } /* room for the pager bar */
+
+        /* E-ink pager bar (ink-display style): borderless 56px buttons at the
+           ends, the page number between them, a pressed button inverted. */
+        #rn-pager {
+            display: none;
+            position: fixed;
+            left: 0; right: 0; bottom: 0;
+            border-top: 2px solid #000000;
+            background: #ffffff;
+            color: #000000;
+            z-index: 999;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        body.theme-eink.has-pager #rn-pager { display: -webkit-flex; display: flex; }
+        #rn-pager .rn-btn {
+            width: 56px; height: 56px;
+            border: 0; padding: 0; margin: 0;
+            background: #ffffff; color: #000000;
+            display: -webkit-flex; display: flex;
+            -webkit-align-items: center; align-items: center;
+            -webkit-justify-content: center; justify-content: center;
+            -webkit-tap-highlight-color: transparent;
+            outline: none;
+            font: inherit;
+        }
+        #rn-pager .rn-btn.pressed { background: #000000; color: #ffffff; }
+        #rn-pager .rn-btn.hidden-btn { visibility: hidden; }
+        #rn-pager svg { width: 32px; height: 32px; fill: currentColor; display: block !important; }
+        #rn-pager .rn-count {
+            -webkit-flex: 1; flex: 1;
+            -webkit-align-self: center; align-self: center;
+            text-align: center;
+            font: 500 15px/1 sans-serif;
+            color: #000000;
+        }
+    </style>
+    <script type="text/javascript">
+        function setTheme(name) {
+            document.body.className = document.body.className.replace(/\btheme-[a-z]+\b/g, '').trim() + ' theme-' + name;
+        }
+        function setFontFamily(font) {
+            document.body.style.fontFamily = font;
+        }
+        function setFontSize(sizePx) {
+            document.body.style.fontSize = sizePx + 'px';
+        }
+        function updateImageSrc(origUrl, localUrl) {
+            var imgs = document.querySelectorAll('img');
+            for (var i = 0; i < imgs.length; i++) {
+                var s = imgs[i].getAttribute('data-original-src') || imgs[i].src;
+                if (s === origUrl || s.indexOf(origUrl) !== -1) {
+                    imgs[i].src = localUrl;
+                }
+            }
+        }
+        function setupImageClicks() {
+            var imgs = document.querySelectorAll('img');
+            for (var i = 0; i < imgs.length; i++) {
+                (function (img) {
+                    img.style.cursor = 'pointer';
+                    img.onclick = function (e) {
+                        var s = img.getAttribute('data-original-src') || img.src;
+                        window.location.href = 'realnews-img://' + encodeURIComponent(s);
+                    };
+                })(imgs[i]);
+            }
+        }
+
+        /* ------------------------------------------------- e-ink pager ----- */
+        var RN_PAGER = {
+            LONG_PRESS_MS: 500,
+            bar: null, up: null, down: null, count: null,
+            room: 0, distance: 0,
+            init: function () {
+                this.bar = document.getElementById('rn-pager');
+                if (!this.bar) return;
+                this.up = document.getElementById('rn-pager-up');
+                this.down = document.getElementById('rn-pager-down');
+                this.count = document.getElementById('rn-pager-count');
+                var self = this;
+                this.bind(this.up, -1, 'start');
+                this.bind(this.down, 1, 'end');
+                window.addEventListener('scroll', function () { self.update(); }, false);
+                window.addEventListener('resize', function () { self.update(); }, false);
+                this.update();
+            },
+            /* Tap turns a page; holding the button as long as Android's
+               long-press jumps to that end (ink-display behavior). */
+            bind: function (btn, sign, edge) {
+                if (!btn) return;
+                var self = this;
+                var timer = 0;
+                var jumped = false;
+                var pressed = false;
+                function release() {
+                    if (timer) { clearTimeout(timer); timer = 0; }
+                    if (pressed) { btn.className = btn.className.replace(' pressed', ''); pressed = false; }
+                }
+                function down(e) {
+                    e.preventDefault();
+                    jumped = false;
+                    pressed = true;
+                    btn.className += ' pressed';
+                    timer = setTimeout(function () {
+                        jumped = true;
+                        release();
+                        self.jump(edge);
+                        self.update();
+                    }, this.LONG_PRESS_MS);
+                }
+                var self2 = this;
+                btn.addEventListener('touchstart', function (e) {
+                    e.preventDefault();
+                    down.call(self2, e);
+                }, false);
+                btn.addEventListener('mousedown', function (e) {
+                    down.call(self2, e);
+                }, false);
+                function up() {
+                    release();
+                    if (jumped) { jumped = false; return; }
+                    self.turn(sign);
+                    self.update();
+                }
+                btn.addEventListener('touchend', function (e) { e.preventDefault(); up(); }, false);
+                btn.addEventListener('mouseup', up, false);
+            },
+            lineHeight: function () {
+                var c = document.querySelector('.article-content');
+                if (!c) return 22;
+                var fs = parseInt(window.getComputedStyle ? getComputedStyle(c, null).fontSize : '16', 10);
+                return fs ? fs * 1.6 : 22;
+            },
+            /* A turn keeps the last lines of the previous screen in view
+               (ink-display's two-line overlap). */
+            computeDistance: function () {
+                var visible = window.innerHeight;
+                var overlap = 2 * this.lineHeight();
+                var d = visible - overlap;
+                if (d < visible / 2) d = visible / 2;
+                this.distance = Math.round(d);
+            },
+            update: function () {
+                if (!this.bar || !this.up || !this.down || !this.count) return;
+                this.computeDistance();
+                var offset = window.pageYOffset || document.documentElement.scrollTop || 0;
+                var room = (document.documentElement.scrollHeight - window.innerHeight);
+                if (room < 0) room = 0;
+                this.room = room;
+                var atStart = offset < 1;
+                var atEnd = offset >= room - 1;
+                var pages = room < 1 ? 1 : Math.ceil((room - 1) / this.distance) + 1;
+                var page = atEnd ? pages : Math.min(Math.round(offset / this.distance) + 1, Math.max(pages - 1, 1));
+                this.setHidden(this.up, atStart);
+                this.setHidden(this.down, atEnd);
+                this.count.innerHTML = page + ' / ' + pages;
+            },
+            setHidden: function (btn, hidden) {
+                var has = btn.className.indexOf('hidden-btn') >= 0;
+                if (hidden && !has) btn.className += ' hidden-btn';
+                if (!hidden && has) btn.className = btn.className.replace(' hidden-btn', '');
+            },
+            turn: function (sign) {
+                var target = (window.pageYOffset || 0) + sign * this.distance;
+                if (target < 0) target = 0;
+                var max = this.room;
+                if (target > max) target = max;
+                window.scrollTo(0, target);
+            },
+            jump: function (edge) {
+                window.scrollTo(0, edge === 'start' ? 0 : (document.documentElement.scrollHeight || 0));
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', function () {
+            setupImageClicks();
+            RN_PAGER.init();
+        }, false);
+        window.onload = function () {
+            setupImageClicks();
+            RN_PAGER.init();
+        };
+    </script>
+</head>
+<body class="__THEME_CLASS__">
+    <div class="page">
+        <div class="article-header">
+            __BADGE__
+            <h1 class="title">__TITLE__</h1>
+            <div class="meta-bar">__METABAR__</div>
+        </div>
+
+        __AUDIO_PLAYER__
+        __ENCLOSURE__
+
+        <div class="article-content">
+            __CONTENT__
+        </div>
+
+        __EXTRADATA__
+    </div>
+
+    <div id="rn-pager">
+        <button class="rn-btn" id="rn-pager-up" aria-label="Previous page">
+            <svg viewBox="0 0 24 24"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
+        </button>
+        <div class="rn-count" id="rn-pager-count">1 / 1</div>
+        <button class="rn-btn" id="rn-pager-down" aria-label="Next page">
+            <svg viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>
+        </button>
+    </div>
+</body>
+</html>

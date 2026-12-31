@@ -1,0 +1,50 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.realnews.droid'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.realnews.droid"
+        minSdk 19          // Android 4.4 KitKat
+        targetSdk 34
+        versionCode 3
+        versionName "1.2.0"
+    }
+
+    signingConfigs {
+        release {
+            // Keystore generated for sideloading; see README.md for details.
+            storeFile file("../keystore/realnews-release.keystore")
+            storePassword "realnews2026"
+            keyAlias "realnews"
+            keyPassword "realnews2026"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // No external dependencies: the app is pure android.* + JDK APIs only,
+    // which keeps the APK tiny and compatible down to Android 4.4.
+}

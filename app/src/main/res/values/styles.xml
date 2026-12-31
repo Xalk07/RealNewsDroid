@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Light: classic RealNews look (orange Holo bar set at runtime) -->
+    <style name="AppTheme.Light" parent="@android:style/Theme.Holo.Light">
+        <item name="android:windowBackground">#FFF2F2F4</item>
+        <item name="android:colorBackground">#FFF2F2F4</item>
+        <item name="android:actionBarStyle">@style/RN.ActionBar.Light</item>
+        <item name="android:actionMenuTextColor">#FFFFFFFF</item>
+        <item name="android:textColorPrimary">#FF1E1E1E</item>
+        <item name="android:textColorSecondary">#FF787880</item>
+    </style>
+
+    <style name="RN.ActionBar.Light" parent="@android:style/Widget.Holo.Light.ActionBar.Solid">
+        <item name="android:titleTextStyle">@style/RN.ActionBar.Title.Light</item>
+        <item name="android:background">#FFF2821E</item>
+    </style>
+
+    <style name="RN.ActionBar.Title.Light" parent="@android:style/TextAppearance.Holo.Widget.ActionBar.Title">
+        <item name="android:textColor">#FFFFFFFF</item>
+    </style>
+
+    <!-- Black -->
+    <style name="AppTheme.Black" parent="@android:style/Theme.Holo">
+        <item name="android:windowBackground">#FF101012</item>
+        <item name="android:colorBackground">#FF101012</item>
+        <item name="android:actionBarStyle">@style/RN.ActionBar.Black</item>
+        <item name="android:actionMenuTextColor">#FFFFFFFF</item>
+        <item name="android:textColorPrimary">#FFE8E8EA</item>
+        <item name="android:textColorSecondary">#FF8E8E93</item>
+    </style>
+
+    <style name="RN.ActionBar.Black" parent="@android:style/Widget.Holo.ActionBar.Solid">
+        <item name="android:titleTextStyle">@style/RN.ActionBar.Title.Dark</item>
+        <item name="android:background">#FF1C1C20</item>
+    </style>
+
+    <style name="RN.ActionBar.Title.Dark" parent="@android:style/TextAppearance.Holo.Widget.ActionBar.Title">
+        <item name="android:textColor">#FFFFFFFF</item>
+    </style>
+
+    <!-- E-ink: white paper, black text, hairline rules -->
+    <style name="AppTheme.Eink" parent="@android:style/Theme.Holo.Light">
+        <item name="android:windowBackground">#FFFFFFFF</item>
+        <item name="android:colorBackground">#FFFFFFFF</item>
+        <item name="android:actionBarStyle">@style/RN.ActionBar.Eink</item>
+        <item name="android:actionMenuTextColor">#FF000000</item>
+        <item name="android:textColorPrimary">#FF000000</item>
+        <item name="android:textColorSecondary">#FF000000</item>
+    </style>
+
+    <style name="RN.ActionBar.Eink" parent="@android:style/Widget.Holo.Light.ActionBar.Solid">
+        <item name="android:titleTextStyle">@style/RN.ActionBar.Title.Eink</item>
+        <item name="android:background">#FFFFFFFF</item>
+    </style>
+
+    <style name="RN.ActionBar.Title.Eink" parent="@android:style/TextAppearance.Holo.Widget.ActionBar.Title">
+        <item name="android:textColor">#FF000000</item>
+    </style>
+
+    <!-- Fullscreen image viewer -->
+    <style name="AppTheme.Fullscreen" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FF000000</item>
+    </style>
+
+    <style name="AppTheme.Fullscreen.Light" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FF000000</item>
+    </style>
+
+    <style name="AppTheme.Fullscreen.Black" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FF000000</item>
+    </style>
+
+    <style name="AppTheme.Fullscreen.Eink" parent="@android:style/Theme.Holo.Light.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#FFFFFFFF</item>
+        <item name="android:textColorPrimary">#FF000000</item>
+    </style>
+
+</resources>

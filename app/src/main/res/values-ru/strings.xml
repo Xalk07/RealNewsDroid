@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- General -->
+    <string name="app_name">RealNewsDroid</string>
+    <string name="feeds">Ленты</string>
+    <string name="articles">Статьи</string>
+    <string name="all_unread">Все непрочитанные</string>
+    <string name="starred">Избранное</string>
+    <string name="add_feed">Добавить ленту</string>
+    <string name="edit_feed">Изменить ленту</string>
+    <string name="feed_details">Параметры ленты</string>
+    <string name="cancel">Отмена</string>
+    <string name="save">Сохранить</string>
+    <string name="delete">Удалить</string>
+    <string name="edit">Изменить</string>
+    <string name="done">Готово</string>
+    <string name="close">Закрыть</string>
+    <string name="refresh">Обновить</string>
+    <string name="settings">Настройки</string>
+    <string name="ok">ОК</string>
+    <string name="retry">Повторить</string>
+    <string name="open_articles">Открыть статьи</string>
+    <string name="copy_error">Скопировать ошибку</string>
+    <string name="copied_to_clipboard">Скопировано в буфер обмена</string>
+    <string name="error">Ошибка</string>
+    <string name="feed_error">Не удалось обновить ленту</string>
+
+    <!-- Feed list -->
+    <string name="no_feeds">Нет лент</string>
+    <string name="no_feeds_hint">Нажмите «+», чтобы добавить RSS или Atom ленту.</string>
+    <string name="feed_sync_error">Ошибка синхронизации ленты</string>
+    <string name="updated">Обновлено: %s</string>
+
+    <!-- Add / edit feed -->
+    <string name="feed_url_placeholder">https://example.com/ (или адрес ленты)</string>
+    <string name="feed_title_optional">Название ленты (необязательно)</string>
+    <string name="category_optional">Категория (необязательно)</string>
+    <string name="favicon_background">Серый фон значка</string>
+    <string name="find_feed">Найти</string>
+    <string name="feed_found">Лента найдена!</string>
+    <string name="choose_feed">Выберите ленту:</string>
+    <string name="no_feed_found">Не найдено</string>
+    <string name="no_feed_found_message">По этому адресу не найдено RSS или Atom ленты.</string>
+    <string name="enter_feed_url">Введите корректный адрес ленты.</string>
+    <string name="popular_feeds">Популярные ленты (нажмите, чтобы подставить)</string>
+
+    <!-- Article list -->
+    <string name="search_articles">Поиск статей…</string>
+    <string name="mark_all_as_read">Прочитать всё</string>
+    <string name="no_articles">Нет статей</string>
+    <string name="untitled">(Без заголовка)</string>
+
+    <!-- Article -->
+    <string name="open_in_browser">Открыть в браузере</string>
+    <string name="copy_link">Копировать ссылку</string>
+    <string name="all_fields">Все поля</string>
+    <string name="metadata">Метаданные</string>
+    <string name="appearance">Оформление</string>
+    <string name="share">Поделиться</string>
+    <string name="fulltext">Полный текст</string>
+    <string name="original">Оригинал</string>
+    <string name="extracting">Загрузка…</string>
+    <string name="extraction_failed">Не удалось извлечь полный текст статьи со страницы.</string>
+    <string name="no_link_in_article">У этой статьи нет ссылки на веб-страницу.</string>
+    <string name="source">Источник</string>
+    <string name="by_author">— %s</string>
+    <string name="attachment">Вложение</string>
+    <string name="download_attachment">Открыть вложение</string>
+
+    <!-- Appearance dialog -->
+    <string name="reader_theme">Тема чтения</string>
+    <string name="theme">Тема</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_black">Чёрная</string>
+    <string name="theme_eink">E-ink</string>
+    <string name="theme_auto">Авто (как в приложении)</string>
+    <string name="theme_sepia">Сепия</string>
+    <string name="theme_night">Ночь</string>
+    <string name="theme_day">День</string>
+    <string name="font_size">Размер шрифта</string>
+    <string name="font_family">Шрифт</string>
+    <string name="font_serif">С засечками</string>
+    <string name="font_sans">Без засечек</string>
+    <string name="font_mono">Моноширинный</string>
+    <string name="font_system">Системный</string>
+
+    <!-- Settings -->
+    <string name="storage_and_cache">Хранилище и кэш</string>
+    <string name="image_cache_size">Размер кэша изображений</string>
+    <string name="clear_cache">Очистить кэш изображений</string>
+    <string name="cache_cleared">Кэш изображений очищен.</string>
+    <string name="article_retention">Хранение статей</string>
+    <string name="keep_articles">Хранить статьи</string>
+    <string name="days7">7 дней</string>
+    <string name="days14">14 дней</string>
+    <string name="days30">30 дней</string>
+        <string name="days_fmt">%d дней</string>
+    <string name="days_forever">Всегда</string>
+    <string name="max_items_per_feed">Макс. статей в ленте</string>
+    <string name="unlimited">Без ограничения</string>
+    <string name="items_fmt">%d шт.</string>
+    <string name="network">Сеть</string>
+    <string name="network_timeout">Таймаут сети</string>
+    <string name="seconds_fmt">%d с</string>
+    <string name="about">О RealNewsDroid</string>
+    <string name="version">Версия</string>
+    <string name="language_note">Язык определяется настройками системы.</string>
+    <string name="app_about">RSS/Atom-читалка с поддержкой всех полей XML-метаданных. Порт RealNews для iOS 6 на Android.</string>
+
+    <!-- Pull to refresh / refresh states -->
+    <string name="ptr_pulling">Потяните, чтобы обновить…</string>
+    <string name="ptr_release">Отпустите, чтобы обновить</string>
+    <string name="ptr_refreshing">Обновление…</string>
+    <string name="already_refreshing">Обновление уже выполняется</string>
+
+    <!-- Relative times -->
+    <string name="rel_just_now">только что</string>
+    <string name="rel_min_ago">%d мин. назад</string>
+    <string name="rel_hour_ago">%d ч. назад</string>
+    <string name="rel_day_ago">%d дн. назад</string>
+
+    <!-- Language picker -->
+    <string name="language">Язык</string>
+    <string name="lang_system">Системный</string>
+    <string name="reorder_feeds">Порядок лент</string>
+</resources>

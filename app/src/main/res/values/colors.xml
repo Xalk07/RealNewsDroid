@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Adaptive icon background: the RealNews orange (sampled from the
+         classic icon's gradient, matches the in-app brand color). -->
+    <color name="ic_launcher_background">#FFEE7817</color>
+</resources>

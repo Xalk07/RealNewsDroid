@@ -107,6 +107,18 @@ public class FeedListActivity extends BaseActivity {
         if (!feeds.isEmpty() && feeds.get(0).items.isEmpty()) {
             store().refreshAll(null);
         }
+
+        // One-time icon quality pass: builds before the quality resolver
+        // saved the first working icon (sometimes a 16px mirror thumbnail).
+        // Every feed icon is re-measured once, with the saved icon competing,
+        // so icons can only improve. The flag is persisted, so this runs a
+        // single time per install.
+        if (store().needsIconQualityPass()) {
+            store().markIconQualityPassDone();
+            for (Feed f : feeds) {
+                store().maybeResolveFeedIcon(f, true);
+            }
+        }
     }
 
     private void applyActionBar() {
@@ -636,13 +648,19 @@ public class FeedListActivity extends BaseActivity {
 
             String iconUrl = feed.effectiveIconURL();
             if (iconUrl != null && iconUrl.length() > 0) {
-                if (!RealNewsApp.get(FeedListActivity.this).images().recentlyFailed(iconUrl)) {
-                    // The "gray icon background" switch (Add/Edit feed) finally
-                    // does something: white favicons get a gray pad behind them.
-                    RealNewsApp.get(FeedListActivity.this).images()
-                            .display(icon, iconUrl, 0, feed.iconBackgroundEnabled);
-                } else {
-                    icon.setImageDrawable(placeholderFeedIcon());
+                // The placeholder drawable stays on screen while loading and
+                // after failures, so rows never show an empty gap.
+                RealNewsApp.get(FeedListActivity.this).images()
+                        .display(icon, iconUrl, 0, placeholderFeedIcon(), feed.iconBackgroundEnabled);
+                // The feed declared no icon of its own: the URL above is the
+                // /favicon.ico guess. Ask the store for a real icon right
+                // away: the site's pages first (<link rel="icon"> or any
+                // favicon-like URL in the code), then the Yandex/Google
+                // favicon mirrors - which know icons for sites like klgd.ru
+                // that hide theirs from non-browser clients.
+                // Cheap: at most once per feed per app run.
+                if (feed.iconURL == null || feed.iconURL.length() == 0) {
+                    store().maybeResolveFeedIcon(feed);
                 }
             } else {
                 icon.setImageDrawable(placeholderFeedIcon());

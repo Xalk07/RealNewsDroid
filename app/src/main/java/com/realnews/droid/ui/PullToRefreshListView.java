@@ -219,10 +219,21 @@ public class PullToRefreshListView extends ListView {
                 if (pulling) {
                     pulling = false;
                     startY = -1;
-                    if (pullDistance >= headerHeight * 0.85f) {
-                        startRefreshUI();
-                        if (refreshListener != null) refreshListener.onRefresh();
-                    } else {
+                    boolean trigger = pullDistance >= headerHeight * 0.85f;
+                    pullDistance = 0;
+                    if (trigger && refreshListener != null) {
+                        // Let the listener start the refresh: IT calls
+                        // startRefreshUI() when one actually begins, so the
+                        // spinner can never spin with nothing behind it.
+                        // (startRefreshUI() used to run first here, the
+                        // activity's "already refreshing" guard then saw the
+                        // flag and bailed out - the circle spun forever
+                        // without refreshing anything.)
+                        refreshListener.onRefresh();
+                    }
+                    if (!refreshing) {
+                        // No refresh started (declined, or below the
+                        // threshold): close the header again.
                         headerText.setVisibility(GONE);
                         animateClosed();
                     }

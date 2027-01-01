@@ -10,6 +10,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -129,6 +130,19 @@ public class AddFeedActivity extends BaseActivity {
         iconBackgroundSwitch.setTextSize(14);
         iconBackgroundSwitch.setTextColor(ThemeManager.textPrimary());
         iconBackgroundSwitch.setChecked(editFeed == null || editFeed.iconBackgroundEnabled);
+        // Editing an existing feed: the toggle applies immediately, so the
+        // change survives leaving the screen without pressing Save.
+        // (Registered after setChecked, so the initial state does not fire.)
+        if (editFeed != null) {
+            final Feed feedBeingEdited = editFeed;
+            iconBackgroundSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                    feedBeingEdited.iconBackgroundEnabled = isChecked;
+                    store().save();
+                }
+            });
+        }
         switchRow.addView(iconBackgroundSwitch, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(switchRow);

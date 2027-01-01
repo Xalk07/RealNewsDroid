@@ -35,9 +35,11 @@ public class SettingsActivity extends BaseActivity {
     private static final int ROW_TIMEOUT = 4;
     private static final int ROW_CACHE_SIZE = 5;
     private static final int ROW_CLEAR_CACHE = 6;
-    private static final int ROW_ABOUT = 7;
-    private static final int ROW_VERSION = 8;
-    private static final int ROW_COUNT = 9;
+    private static final int ROW_EXPORT = 7;
+    private static final int ROW_IMPORT = 8;
+    private static final int ROW_ABOUT = 9;
+    private static final int ROW_VERSION = 10;
+    private static final int ROW_COUNT = 11;
 
     /** Selectable languages: tag + native name. */
     private static final String[] LANG_TAGS = {"system", "en", "cs", "ru"};
@@ -140,6 +142,12 @@ public class SettingsActivity extends BaseActivity {
                 Ui.toast(this, R.string.cache_cleared);
                 adapter.notifyDataSetChanged();
                 break;
+            case ROW_EXPORT:
+                exportFeeds();
+                break;
+            case ROW_IMPORT:
+                importFeeds();
+                break;
         }
     }
 
@@ -221,6 +229,91 @@ public class SettingsActivity extends BaseActivity {
         });
         b.setNegativeButton(R.string.cancel, null);
         b.show();
+    }
+
+    // ------------------------------------------------------------ export/import
+
+    /**
+     * Copy every feed (URL, title, category) as JSON to the clipboard and
+     * report the count in a popup - the "move my feeds to another device or
+     * send them to someone" path.
+     */
+    private void exportFeeds() {
+        int count = store().feedCount();
+        if (count == 0) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.export_feeds)
+                    .setMessage(R.string.no_feeds)
+                    .setPositiveButton(R.string.ok, null)
+                    .show();
+            return;
+        }
+        String json = store().exportFeeds();
+        Ui.copyToClipboard(this, json);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.export_feeds)
+                .setMessage(getString(R.string.export_result, count))
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
+    /** Read feeds from the clipboard (the app's JSON export or one URL per line). */
+    private void importFeeds() {
+        String text = readClipboard();
+        if (text == null || text.trim().length() == 0) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.import_feeds)
+                    .setMessage(R.string.import_empty)
+                    .setPositiveButton(R.string.ok, null)
+                    .show();
+            return;
+        }
+        final FeedStore.ImportResult res = store().importFeeds(text);
+        String message;
+        if (res.added == 0 && res.skipped == 0) {
+            message = getString(R.string.import_empty);
+        } else {
+            message = getString(R.string.import_result, res.added, res.skipped);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.import_feeds)
+                .setMessage(message)
+                .setPositiveButton(R.string.ok, null)
+                .show();
+        if (res.added > 0) {
+            // Fill in the titles of the new feeds right away.
+            store().refreshAll(null);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String readClipboard() {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip()
+                    && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                return t == null ? null : t.toString();
+            }
+        } catch (Throwable ignore) {
+        }
+        try {
+            android.text.ClipboardManager legacy =
+                    (android.text.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (legacy != null && legacy.hasText()) return legacy.getText().toString();
+        } catch (Throwable ignore) {
+        }
+        return null;
+    }
+
+    /** Version from the package manager - always matches build.gradle. */
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     // -------------------------------------------------------------------- rows
@@ -324,13 +417,23 @@ public class SettingsActivity extends BaseActivity {
                     title.setTextColor(ThemeManager.rowTextColors(ThemeManager.errorText()));
                     detail.setText("");
                     break;
+                case ROW_EXPORT:
+                    title.setText(R.string.export_feeds);
+                    detail.setText("");
+                    break;
+                case ROW_IMPORT:
+                    title.setText(R.string.import_feeds);
+                    detail.setText("");
+                    break;
                 case ROW_ABOUT:
                     title.setText(R.string.about);
                     detail.setText(getString(R.string.app_about) + "\n" + getString(R.string.language_note));
                     break;
                 case ROW_VERSION:
                     title.setText(R.string.version);
-                    detail.setText("1.1.0 (Android 4.4+)");
+                    // From the package manager, so it can never drift from
+                    // the manifest again.
+                    detail.setText(appVersion() + " (Android 4.4+)");
                     break;
             }
 

@@ -78,8 +78,20 @@ public class ImageLoader {
      */
     public void display(final ImageView view, String url, final int placeholderResId,
                         final boolean grayBackground) {
+        display(view, url, placeholderResId, null, grayBackground);
+    }
+
+    /**
+     * Show the image with a programmatic placeholder drawable. The
+     * placeholder is what the view shows while loading AND after a failed
+     * load - before this, an icon with no cached bitmap was set to null
+     * (invisible), so feed placeholder icons flickered away and popped
+     * back whenever rows were recycled.
+     */
+    public void display(final ImageView view, String url, int placeholderResId,
+                        final Drawable placeholderDrawable, final boolean grayBackground) {
         if (url == null || url.length() == 0) {
-            setPlaceholder(view, placeholderResId);
+            setPlaceholder(view, placeholderResId, placeholderDrawable);
             return;
         }
         view.setTag(url);
@@ -89,13 +101,17 @@ public class ImageLoader {
             setImageBitmap(view, decorate(cached, grayBackground, targetPx));
             return;
         }
-        setPlaceholder(view, placeholderResId);
+        setPlaceholder(view, placeholderResId, placeholderDrawable);
         request(url, new Listener() {
             @Override
             public void onImageLoaded(String u) {
                 Bitmap b = fromMem(u);
-                if (b != null && view.getTag() != null && view.getTag().equals(u)) {
+                if (view.getTag() == null || !view.getTag().equals(u)) return;
+                if (b != null) {
                     setImageBitmap(view, decorate(b, grayBackground, targetPx));
+                } else {
+                    // Download failed: keep the placeholder on screen.
+                    setPlaceholder(view, 0, placeholderDrawable);
                 }
             }
         });
@@ -142,9 +158,12 @@ public class ImageLoader {
         applyEinkFilter(view);
     }
 
-    private void setPlaceholder(ImageView view, int resId) {
+    private void setPlaceholder(ImageView view, int resId, Drawable drawable) {
         if (resId != 0) {
             view.setImageResource(resId);
+            applyEinkFilter(view);
+        } else if (drawable != null) {
+            view.setImageDrawable(drawable);
             applyEinkFilter(view);
         } else {
             view.setImageDrawable(null);

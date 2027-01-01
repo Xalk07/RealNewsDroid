@@ -123,4 +123,11 @@
     <string name="language">Language</string>
     <string name="lang_system">System</string>
     <string name="reorder_feeds">Reorder feeds</string>
+
+    <!-- Feed export / import -->
+    <string name="export_feeds">Export feeds</string>
+    <string name="export_result">Copied %d feeds (URL, title, category) to the clipboard as JSON.</string>
+    <string name="import_feeds">Import feeds</string>
+    <string name="import_result">Added: %d.\nAlready present: %d.</string>
+    <string name="import_empty">The clipboard has no feed list. Copy the app\'s JSON export or put one feed URL per line.</string>
 </resources>

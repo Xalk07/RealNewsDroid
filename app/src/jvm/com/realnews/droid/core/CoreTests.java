@@ -51,6 +51,13 @@ public class CoreTests {
         testFeedDiscovery();
         testReadability();
         testFeedStoreReordering();
+        testFaviconResolver();
+        testImageScore();
+        testCollectCandidates();
+        testFaviconResolutionFlow();
+        testIconQualitySelection();
+        testFeedExportImport();
+        testParallelRefreshNotifiesPerFeed();
 
         System.out.println();
         System.out.println("PASSED: " + passed + "  FAILED: " + failed);
@@ -709,6 +716,774 @@ public class CoreTests {
         again.moveFeed(-1, 0);
         again.moveFeed(0, 99);
         checkEq(3, again.feedCount(), "reorder: invalid moves ignored");
+    }
+
+    // -------------------------------------------------------- favicon resolver
+
+    private static void testFaviconResolver() throws Exception {
+        String html = "<html><head>"
+                + "<link rel=\"stylesheet\" href=\"/main.css\">"
+                + "<link rel=\"apple-touch-icon\" href=\"/img/touch180.png\">"
+                + "<link rel=\"shortcut icon\" href=\"/bitrix/templates/klg/favicon.ico\">"
+                + "<link rel=\"icon\" type=\"image/png\" href=\"img/favicon-32.png\">"
+                + "</head><body>site</body></html>";
+        String found = FaviconResolver.findIconLinkInHtml(html, "https://www.klgd.ru/ru/");
+        checkEq("https://www.klgd.ru/img/touch180.png", found,
+                "favicon: 180px apple-touch beats the 32px rel=icon (quality first)");
+
+        String onlyTouch = "<head><link rel=\"apple-touch-icon\" href=\"/touch.png\"></head>";
+        checkEq("https://www.klgd.ru/touch.png",
+                FaviconResolver.findIconLinkInHtml(onlyTouch, "https://www.klgd.ru/"),
+                "favicon: apple-touch-icon fallback when no rel=icon");
+
+        String none = "<head><link rel=\"stylesheet\" href=\"/a.css\"></head>";
+        check(FaviconResolver.findIconLinkInHtml(none, "https://x.com/") == null,
+                "favicon: no icon link -> null");
+
+        String dataOnly = "<head><link rel=\"icon\" href=\"data:image/png;base64,AAAA\"></head>";
+        check(FaviconResolver.findIconLinkInHtml(dataOnly, "https://x.com/") == null,
+                "favicon: data: URIs are ignored");
+
+        String badIconHref = "<head><link rel=\"icon\" href=\"/style.css\"></head>";
+        check(FaviconResolver.findIconLinkInHtml(badIconHref, "https://x.com/") == null,
+                "favicon: non-image href rejected");
+
+        // The exact klgd.ru declaration (reported from a real device): a
+        // custom file name deep under /bitrix/templates/.
+        String klgd = "<head>"
+                + "<link rel=\"icon\" href=\"/bitrix/templates/gos_modern_blue_kg/favicon_klgd.png\">"
+                + "</head>";
+        checkEq("https://www.klgd.ru/bitrix/templates/gos_modern_blue_kg/favicon_klgd.png",
+                FaviconResolver.findIconLinkInHtml(klgd, "https://www.klgd.ru/"),
+                "favicon: klgd.ru custom file name resolves");
+
+        // No standard rel at all: the last-resort scan still extracts the
+        // favicon-like URL from anywhere in the page code.
+        String noRel = "<head>"
+                + "<link rel=\"preload\" as=\"image\" href=\"/bitrix/templates/x/favicon_klgd.png\">"
+                + "</head>";
+        checkEq("https://www.klgd.ru/bitrix/templates/x/favicon_klgd.png",
+                FaviconResolver.findIconLinkInHtml(noRel, "https://www.klgd.ru/"),
+                "favicon: fallback scan finds URL without rel=icon");
+
+        // An earlier good icon is not overwritten by a later junk one.
+        String junkLast = "<head>"
+                + "<link rel=\"icon\" href=\"/good.png\">"
+                + "<link rel=\"icon\" href=\"/oops.css\">"
+                + "</head>";
+        checkEq("https://x.com/good.png",
+                FaviconResolver.findIconLinkInHtml(junkLast, "https://x.com/"),
+                "favicon: junk later declaration does not evict a good one");
+
+        // Content sniffing: a "200 + HTML error page" answer must not pass
+        // as an icon, real images must.
+        check(FaviconResolver.looksLikeImageBytes(
+                new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}),
+                "favicon: PNG magic accepted");
+        check(FaviconResolver.looksLikeImageBytes(new byte[]{0, 0, 1, 0, 2, 0}),
+                "favicon: ICO magic accepted");
+        check(!FaviconResolver.looksLikeImageBytes("<html>404</html>".getBytes("UTF-8")),
+                "favicon: HTML error page rejected");
+        check(FaviconResolver.looksLikeImageBytes("<svg xmlns=\"a\"></svg>".getBytes("UTF-8")),
+                "favicon: SVG accepted");
+        check(!FaviconResolver.looksLikeImageBytes(new byte[]{1, 2, 3}),
+                "favicon: tiny garbage rejected");
+
+        // Host extraction for the mirror services.
+        checkEq("www.klgd.ru", FaviconResolver.hostOf("https://www.klgd.ru/rss/index.php?rss=y"),
+                "favicon: host from feed URL with query");
+        checkEq("example.com", FaviconResolver.hostOf("https://example.com/"),
+                "favicon: host from site URL");
+        check(FaviconResolver.hostOf("not a url") == null, "favicon: host of garbage is null");
+
+        // Mirror service candidates (production bases).
+        java.util.List<String> candidates =
+                FaviconResolver.serviceIconCandidates("www.klgd.ru");
+        check(candidates.size() == 2
+                        && candidates.get(0).equals("https://favicon.yandex.net/favicon/www.klgd.ru")
+                        && candidates.get(1).equals("https://www.google.com/s2/favicons?domain=www.klgd.ru&sz=64"),
+                "favicon: Yandex and Google mirror candidates built");
+        check(FaviconResolver.serviceIconCandidates(null).isEmpty(),
+                "favicon: no candidates without a host");
+    }
+
+    // ------------------------------------------- favicon resolution end-to-end
+
+    /**
+     * The full maybeResolveFeedIcon flow against a local server shaped like
+     * klgd.ru: /favicon.ico fails, the site page declares a custom-named
+     * icon. Also verifies the opposite case - a working /favicon.ico guess
+     * is kept without touching the feed.
+     */
+    private static void testFaviconResolutionFlow() throws Exception {
+        // A minimal PNG whose IHDR declares real dimensions, so the quality
+        // resolver can measure it.
+        final byte[] png = pngBytes(64, 64);
+
+        // Server A: klgd.ru shape - favicon.ico 404, page declares an icon.
+        HttpServer serverA = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        serverA.setExecutor(daemonHttpExecutor());
+        serverA.createContext("/favicon.ico", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(404, -1);
+                ex.close();
+            }
+        });
+        serverA.createContext("/bitrix/templates/gos_modern_blue_kg/favicon_klgd.png", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(200, png.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(png);
+                os.close();
+            }
+        });
+        serverA.createContext("/", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = ("<html><head>"
+                        + "<link rel=\"icon\" href=\"/bitrix/templates/gos_modern_blue_kg/favicon_klgd.png\">"
+                        + "</head><body>city hall</body></html>").getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        serverA.start();
+        int portA = serverA.getAddress().getPort();
+
+        File dir = tempDir("rnfavflow");
+        Feed seed = new Feed("http://127.0.0.1:" + portA + "/rss/index.php?rss=y", "Klgd feed");
+        seed.siteURL = "http://127.0.0.1:" + portA + "/";
+        FileOutputStream seedOut = new FileOutputStream(new File(dir, "feeds.json"));
+        List<Object> seedArr = new ArrayList<Object>();
+        seedArr.add(seed.toJsonObject());
+        seedOut.write(MiniJson.write(seedArr).getBytes("UTF-8"));
+        seedOut.close();
+
+        final FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+        final Feed feed = store.feeds().get(0);
+        check(feed.iconURL == null || feed.iconURL.length() == 0,
+                "favicon flow: no declared icon at start");
+
+        final CountDownLatch resolved = new CountDownLatch(1);
+        store.addListener(new FeedStore.Listener() {
+            @Override
+            public void onFeedsChanged() {
+            }
+
+            @Override
+            public void onFeedUpdated(Feed f) {
+                if (f.iconURL != null && f.iconURL.length() > 0) resolved.countDown();
+            }
+
+            @Override
+            public void onItemChanged(FeedItem it) {
+            }
+        });
+
+        store.maybeResolveFeedIcon(feed);
+        check(resolved.await(10, TimeUnit.SECONDS), "favicon flow: resolution completed");
+        check(feed.iconURL != null
+                        && feed.iconURL.endsWith("/bitrix/templates/gos_modern_blue_kg/favicon_klgd.png"),
+                "favicon flow: HTML-declared custom icon saved");
+
+        // The saved URL survives a reload.
+        store.flushPendingSaves();
+        FeedStore reloaded = new FeedStore(dir);
+        check(reloaded.feeds().get(0).iconURL != null
+                        && reloaded.feeds().get(0).iconURL.contains("favicon_klgd.png"),
+                "favicon flow: resolved icon persisted");
+
+        // Local "mirror service" standing in for Yandex/Google: serves a PNG
+        // for any path below /mirror/. The resolver's service bases are
+        // pointed at it for the rest of this test.
+        HttpServer mirror = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        mirror.setExecutor(daemonHttpExecutor());
+        mirror.createContext("/mirror/", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(200, png.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(png);
+                os.close();
+            }
+        });
+        mirror.start();
+        int mirrorPort = mirror.getAddress().getPort();
+        String savedYandex = FaviconResolver.yandexFaviconBase;
+        String savedGoogle = FaviconResolver.googleFaviconBase;
+        FaviconResolver.yandexFaviconBase = "http://127.0.0.1:" + mirrorPort + "/mirror/";
+        FaviconResolver.googleFaviconBase = "http://127.0.0.1:" + mirrorPort + "/mirror-g/";
+
+        try {
+            // Server B: a site whose page declares nothing -> the mirror
+            // service supplies the icon.
+            HttpServer serverB = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+            serverB.setExecutor(daemonHttpExecutor());
+            serverB.createContext("/favicon.ico", new HttpHandler() {
+                @Override
+                public void handle(HttpExchange ex) throws IOException {
+                    ex.sendResponseHeaders(404, -1);
+                    ex.close();
+                }
+            });
+            serverB.createContext("/", new HttpHandler() {
+                @Override
+                public void handle(HttpExchange ex) throws IOException {
+                    byte[] body = "<html><head><title>no icons here</title></head></html>"
+                            .getBytes("UTF-8");
+                    ex.sendResponseHeaders(200, body.length);
+                    OutputStream os = ex.getResponseBody();
+                    os.write(body);
+                    os.close();
+                }
+            });
+            serverB.start();
+            int portB = serverB.getAddress().getPort();
+
+            File dirB = tempDir("rnfavsvc");
+            Feed seedB = new Feed("http://127.0.0.1:" + portB + "/feed.xml", "No icon site");
+            seedB.siteURL = "http://127.0.0.1:" + portB + "/";
+            FileOutputStream seedOutB = new FileOutputStream(new File(dirB, "feeds.json"));
+            List<Object> seedArrB = new ArrayList<Object>();
+            seedArrB.add(seedB.toJsonObject());
+            seedOutB.write(MiniJson.write(seedArrB).getBytes("UTF-8"));
+            seedOutB.close();
+
+            final FeedStore storeB = new FeedStore(dirB);
+            storeB.setNetworkTimeout(5);
+            final Feed feedB = storeB.feeds().get(0);
+            final CountDownLatch resolvedB = new CountDownLatch(1);
+            storeB.addListener(new FeedStore.Listener() {
+                @Override
+                public void onFeedsChanged() {
+                }
+
+                @Override
+                public void onFeedUpdated(Feed f) {
+                    if (f.iconURL != null && f.iconURL.length() > 0) resolvedB.countDown();
+                }
+
+                @Override
+                public void onItemChanged(FeedItem it) {
+                }
+            });
+            storeB.maybeResolveFeedIcon(feedB);
+            check(resolvedB.await(10, TimeUnit.SECONDS),
+                    "favicon flow: empty site resolved through the mirror service");
+            check(feedB.iconURL != null
+                            && feedB.iconURL.startsWith("http://127.0.0.1:" + mirrorPort + "/mirror/"),
+                    "favicon flow: mirror service icon saved");
+            serverB.stop(0);
+
+            // Server C: everything on the site answers 403 (the shape a
+            // blocked client sees on klgd.ru) -> still resolved via mirror.
+            HttpServer serverC = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+            serverC.setExecutor(daemonHttpExecutor());
+            serverC.createContext("/", new HttpHandler() {
+                @Override
+                public void handle(HttpExchange ex) throws IOException {
+                    ex.sendResponseHeaders(403, -1);
+                    ex.close();
+                }
+            });
+            serverC.start();
+            int portC = serverC.getAddress().getPort();
+
+            File dirC = tempDir("rnfavblocked");
+            Feed seedC = new Feed("http://127.0.0.1:" + portC + "/rss/index.php?rss=y", "Blocked site");
+            seedC.siteURL = "http://127.0.0.1:" + portC + "/";
+            FileOutputStream seedOutC = new FileOutputStream(new File(dirC, "feeds.json"));
+            List<Object> seedArrC = new ArrayList<Object>();
+            seedArrC.add(seedC.toJsonObject());
+            seedOutC.write(MiniJson.write(seedArrC).getBytes("UTF-8"));
+            seedOutC.close();
+
+            final FeedStore storeC = new FeedStore(dirC);
+            storeC.setNetworkTimeout(5);
+            final Feed feedC = storeC.feeds().get(0);
+            final CountDownLatch resolvedC = new CountDownLatch(1);
+            storeC.addListener(new FeedStore.Listener() {
+                @Override
+                public void onFeedsChanged() {
+                }
+
+                @Override
+                public void onFeedUpdated(Feed f) {
+                    if (f.iconURL != null && f.iconURL.length() > 0) resolvedC.countDown();
+                }
+
+                @Override
+                public void onItemChanged(FeedItem it) {
+                }
+            });
+            storeC.maybeResolveFeedIcon(feedC);
+            check(resolvedC.await(10, TimeUnit.SECONDS),
+                    "favicon flow: fully blocked site resolved through the mirror service");
+            check(feedC.iconURL != null
+                            && feedC.iconURL.startsWith("http://127.0.0.1:" + mirrorPort + "/mirror/"),
+                    "favicon flow: blocked site got the mirror icon");
+            serverC.stop(0);
+        } finally {
+            FaviconResolver.yandexFaviconBase = savedYandex;
+            FaviconResolver.googleFaviconBase = savedGoogle;
+        }
+
+        serverA.stop(0);
+        mirror.stop(0);
+    }
+
+    /** Daemon executor for the test HTTP servers so the JVM can exit. */
+    private static java.util.concurrent.ExecutorService daemonHttpExecutor() {
+        return java.util.concurrent.Executors.newFixedThreadPool(8,
+                new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(final Runnable r) {
+                        Thread t = new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                r.run();
+                            }
+                        }, "rn-test-http");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+    }
+
+    /** Minimal PNG header whose IHDR declares the given dimensions. */
+    static byte[] pngBytes(int w, int h) {
+        byte[] b = new byte[32];
+        b[0] = (byte) 0x89;
+        b[1] = 0x50;
+        b[2] = 0x4E;
+        b[3] = 0x47;
+        b[4] = 0x0D;
+        b[5] = 0x0A;
+        b[6] = 0x1A;
+        b[7] = 0x0A;
+        // IHDR chunk: length 13, type, then width/height big-endian.
+        b[8] = 0;
+        b[9] = 0;
+        b[10] = 0;
+        b[11] = 13;
+        b[12] = 'I';
+        b[13] = 'H';
+        b[14] = 'D';
+        b[15] = 'R';
+        b[16] = (byte) (w >>> 24);
+        b[17] = (byte) (w >>> 16);
+        b[18] = (byte) (w >>> 8);
+        b[19] = (byte) w;
+        b[20] = (byte) (h >>> 24);
+        b[21] = (byte) (h >>> 16);
+        b[22] = (byte) (h >>> 8);
+        b[23] = (byte) h;
+        return b;
+    }
+
+    // ------------------------------------------------ icon quality selection
+
+    /** Pixel measuring: every supported format parses to its real size. */
+    private static void testImageScore() throws Exception {
+        checkEq(180, FaviconResolver.imageScore(pngBytes(180, 180)), "score: PNG 180");
+        checkEq(32, FaviconResolver.imageScore(pngBytes(32, 32)), "score: PNG 32");
+
+        // GIF: "GIF89a" + little-endian 200x100
+        byte[] gif = new byte[10];
+        gif[0] = 'G';
+        gif[1] = 'I';
+        gif[2] = 'F';
+        gif[3] = '8';
+        gif[4] = '9';
+        gif[5] = 'a';
+        gif[6] = (byte) 200;
+        gif[7] = 0;
+        gif[8] = 100;
+        gif[9] = 0;
+        checkEq(200, FaviconResolver.imageScore(gif), "score: GIF 200x100");
+
+        // JPEG: SOI + SOF0 with height 100, width 200 (big-endian)
+        byte[] jpg = new byte[20];
+        jpg[0] = (byte) 0xFF;
+        jpg[1] = (byte) 0xD8;
+        jpg[2] = (byte) 0xFF;
+        jpg[3] = (byte) 0xC0;
+        jpg[4] = 0;
+        jpg[5] = 11; // segment length
+        jpg[6] = 8;  // precision
+        jpg[7] = 0;
+        jpg[8] = 100; // height
+        jpg[9] = 0;
+        jpg[10] = (byte) 200; // width
+        checkEq(200, FaviconResolver.imageScore(jpg), "score: JPEG 200x100");
+
+        // ICO directory with a 16px and a 256px (0) frame -> 256, capped.
+        byte[] ico = new byte[6 + 2 * 16];
+        ico[2] = 1;  // type: icon
+        ico[4] = 2;  // two frames
+        ico[6 + 16] = 0; // second frame width 0 == 256
+        checkEq(256, FaviconResolver.imageScore(ico), "score: ICO largest frame");
+
+        // WEBP VP8X: RIFF....WEBPVP8X + 24-bit 199/99 (= 200x100)
+        byte[] webp = new byte[30];
+        byte[] riff = "RIFF".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] webp4 = "WEBP".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] vp8x = "VP8X".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        System.arraycopy(riff, 0, webp, 0, 4);
+        System.arraycopy(webp4, 0, webp, 8, 4);
+        System.arraycopy(vp8x, 0, webp, 12, 4);
+        webp[24] = (byte) 199;
+        webp[27] = (byte) 99;
+        checkEq(200, FaviconResolver.imageScore(webp), "score: WEBP VP8X 200x100");
+
+        checkEq(0, FaviconResolver.imageScore("<html>404</html>".getBytes("UTF-8")),
+                "score: HTML page is 0");
+        checkEq(0, FaviconResolver.imageScore(new byte[]{1, 2, 3, 4}), "score: garbage is 0");
+    }
+
+    /** Candidate collection: sizes attribute ordering, SVG skipping. */
+    private static void testCollectCandidates() {
+        String html = "<head>"
+                + "<link rel=\"icon\" href=\"/tiny16.png\" sizes=\"16x16\">"
+                + "<link rel=\"icon\" href=\"/big192.png\" sizes=\"192x192\">"
+                + "<link rel=\"apple-touch-icon\" href=\"/touch.png\">"
+                + "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/vector.svg\">"
+                + "</head>";
+        java.util.List<FaviconResolver.Candidate> cs =
+                FaviconResolver.collectCandidates(html, "https://s.com/");
+        checkEq(3, cs.size(), "collect: SVG skipped, three candidates");
+        check(cs.get(0).url.endsWith("/big192.png") && cs.get(0).declared == 192,
+                "collect: largest declared first");
+        check(cs.get(1).url.endsWith("/touch.png") && cs.get(1).declared == 180,
+                "collect: apple-touch counted as 180");
+        check(cs.get(2).url.endsWith("/tiny16.png") && cs.get(2).declared == 16,
+                "collect: smallest declared last");
+
+        // sizes="any" and multiple sizes in one attribute.
+        String multi = "<head><link rel=\"icon\" href=\"/i.png\" sizes=\"32x32 512x512 any\"></head>";
+        java.util.List<FaviconResolver.Candidate> m =
+                FaviconResolver.collectCandidates(multi, "https://s.com/");
+        checkEq(256, m.get(0).declared, "collect: max of sizes tokens, 'any' capped at 256");
+    }
+
+    /**
+     * Quality selection end-to-end: a site declaring a 16px and a 180px icon
+     * must end up with the 180px one, measured from real bytes - and a
+     * previously saved large icon must survive a forced re-resolve against
+     * smaller fresh candidates (the "never degrade" rule).
+     */
+    private static void testIconQualitySelection() throws Exception {
+        final byte[] png16 = pngBytes(16, 16);
+        final byte[] png180 = pngBytes(180, 180);
+        final byte[] png256 = pngBytes(256, 256);
+
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        server.setExecutor(daemonHttpExecutor());
+        server.createContext("/tiny16.png", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(200, png16.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(png16);
+                os.close();
+            }
+        });
+        server.createContext("/big180.png", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(200, png180.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(png180);
+                os.close();
+            }
+        });
+        server.createContext("/huge256.png", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                ex.sendResponseHeaders(200, png256.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(png256);
+                os.close();
+            }
+        });
+        server.createContext("/site1/", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = ("<head>"
+                        + "<link rel=\"icon\" href=\"../tiny16.png\" sizes=\"16x16\">"
+                        + "<link rel=\"icon\" href=\"../big180.png\" sizes=\"180x180\">"
+                        + "</head>").getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+
+        // Case 1: fresh feed -> the 180px icon wins over the 16px one.
+        File dir = tempDir("rnqual1");
+        writeSeedFeed(dir, "http://127.0.0.1:" + port + "/site1/feed.xml", "Q1", null);
+        final FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+        final Feed feed = store.feeds().get(0);
+        final CountDownLatch done1 = new CountDownLatch(1);
+        store.addListener(iconLatch(done1));
+        store.maybeResolveFeedIcon(feed);
+        check(done1.await(10, TimeUnit.SECONDS), "quality: fresh feed resolved");
+        check(feed.iconURL != null && feed.iconURL.endsWith("/big180.png"),
+                "quality: 180px icon beats the 16px one");
+
+        // Case 2: saved 256px icon, page only declares a 16px one -> the
+        // saved icon must survive a forced re-resolve.
+        File dir2 = tempDir("rnqual2");
+        writeSeedFeed(dir2, "http://127.0.0.1:" + port + "/site1/feed.xml", "Q2",
+                "http://127.0.0.1:" + port + "/huge256.png");
+        final FeedStore store2 = new FeedStore(dir2);
+        store2.setNetworkTimeout(5);
+        final Feed feed2 = store2.feeds().get(0);
+        final CountDownLatch done2 = new CountDownLatch(1);
+        // The latch fires on any icon update; for the "stays" case we simply
+        // wait for the pass to finish by polling the tried set... simpler:
+        // the store announces nothing when the icon stays, so wait a fixed
+        // moment for the background task and then assert.
+        store2.maybeResolveFeedIcon(feed2, true);
+        Thread.sleep(1500); // the local server answers instantly
+        check(feed2.iconURL != null && feed2.iconURL.endsWith("/huge256.png"),
+                "quality: saved 256px icon survives the forced pass");
+
+        // Case 3: saved 16px icon (the old "first working icon" bug), page
+        // declares a 180px one -> the forced pass must upgrade it.
+        File dir3 = tempDir("rnqual3");
+        writeSeedFeed(dir3, "http://127.0.0.1:" + port + "/site1/feed.xml", "Q3",
+                "http://127.0.0.1:" + port + "/tiny16.png");
+        final FeedStore store3 = new FeedStore(dir3);
+        store3.setNetworkTimeout(5);
+        final Feed feed3 = store3.feeds().get(0);
+        final CountDownLatch done3 = new CountDownLatch(1);
+        store3.addListener(iconLatch(done3));
+        store3.maybeResolveFeedIcon(feed3, true);
+        check(done3.await(10, TimeUnit.SECONDS), "quality: upgrade pass ran");
+        check(feed3.iconURL != null && feed3.iconURL.endsWith("/big180.png"),
+                "quality: 16px saved icon upgraded to the 180px one");
+
+        // The migration flag round-trips through settings.
+        store3.markIconQualityPassDone();
+        store3.flushPendingSaves();
+        FeedStore reloaded = new FeedStore(dir3);
+        check(!reloaded.needsIconQualityPass(), "quality: pass flag persisted");
+        FeedStore fresh = new FeedStore(tempDir("rnqual4"));
+        check(fresh.needsIconQualityPass(), "quality: fresh install needs the pass");
+
+        server.stop(0);
+    }
+
+    /** Listener that counts down once any feed gains an icon. */
+    private static FeedStore.Listener iconLatch(final CountDownLatch latch) {
+        return new FeedStore.Listener() {
+            @Override
+            public void onFeedsChanged() {
+            }
+
+            @Override
+            public void onFeedUpdated(Feed f) {
+                if (f.iconURL != null && f.iconURL.length() > 0) latch.countDown();
+            }
+
+            @Override
+            public void onItemChanged(FeedItem it) {
+            }
+        };
+    }
+
+    /** Write a one-feed feeds.json seed with an optional saved icon URL. */
+    private static void writeSeedFeed(File dir, String url, String title, String iconUrl) throws IOException {
+        Feed f = new Feed(url, title);
+        if (iconUrl != null) f.iconURL = iconUrl;
+        FileOutputStream out = new FileOutputStream(new File(dir, "feeds.json"));
+        List<Object> arr = new ArrayList<Object>();
+        arr.add(f.toJsonObject());
+        out.write(MiniJson.write(arr).getBytes("UTF-8"));
+        out.close();
+    }
+
+    // ------------------------------------------------------- export / import
+
+    private static void testFeedExportImport() throws Exception {
+        File dir = tempDir("rnexport");
+        StringBuilder json = new StringBuilder("[");
+        String[][] seeds = {
+                {"https://a.example/rss", "Feed A", "News"},
+                {"https://b.example/rss", "Feed B", "Tech"},
+        };
+        for (int i = 0; i < seeds.length; i++) {
+            if (i > 0) json.append(",");
+            Feed f = new Feed(seeds[i][0], seeds[i][1]);
+            f.category = seeds[i][2];
+            json.append(MiniJson.write(f.toJsonObject()));
+        }
+        json.append("]");
+        FileOutputStream out = new FileOutputStream(new File(dir, "feeds.json"));
+        out.write(json.toString().getBytes("UTF-8"));
+        out.close();
+
+        FeedStore store = new FeedStore(dir);
+
+        // Export: JSON with url/title/category for every feed.
+        String exported = store.exportFeeds();
+        Object parsed = MiniJson.parse(exported);
+        check(parsed instanceof List && ((List<?>) parsed).size() == 2, "export: two feeds as JSON");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> first = (Map<String, Object>) ((List<Object>) parsed).get(0);
+        checkEq("https://a.example/rss", MiniJson.str(first, "url"), "export: url field");
+        checkEq("Feed A", MiniJson.str(first, "title"), "export: title field");
+        checkEq("News", MiniJson.str(first, "category"), "export: category field");
+
+        // Import the same export: everything already exists.
+        FeedStore.ImportResult same = store.importFeeds(exported);
+        checkEq(0, same.added, "import: duplicates not re-added");
+        checkEq(2, same.skipped, "import: both existing feeds skipped");
+
+        // Import JSON with one new + one duplicate.
+        String newJson = "[{\"url\":\"https://c.example/rss\",\"title\":\"Feed C\",\"category\":\"News\"},"
+                + "{\"url\":\"https://a.example/rss\",\"title\":\"Feed A\",\"category\":\"News\"}]";
+        FeedStore.ImportResult mixed = store.importFeeds(newJson);
+        checkEq(1, mixed.added, "import: one new feed added");
+        checkEq(1, mixed.skipped, "import: one duplicate skipped");
+        checkEq(3, store.feedCount(), "import: store now has three feeds");
+        checkEq("Feed C", store.feeds().get(2).title, "import: new feed keeps its title");
+
+        // Plain-text import: one URL per line, mixed with junk.
+        FeedStore.ImportResult text = store.importFeeds(
+                "https://d.example/rss\nhttps://a.example/rss\n# a comment line\n\nhttps://e.example/feed");
+        checkEq(2, text.added, "import plain text: two new URLs added");
+        checkEq(1, text.skipped, "import plain text: duplicate skipped");
+        checkEq(5, store.feedCount(), "import plain text: five feeds total");
+        checkEq("https://d.example/rss", store.feeds().get(3).url, "import plain text: URL kept as title placeholder");
+
+        // Import survives a store reload (persisted).
+        store.flushPendingSaves();
+        FeedStore reloaded = new FeedStore(dir);
+        checkEq(5, reloaded.feedCount(), "import: persisted after reload");
+
+        // Garbage import: nothing added, no crash; junk lines are reported invalid.
+        FeedStore.ImportResult garbage = store.importFeeds("hello world\nnot-a-url");
+        checkEq(0, garbage.added, "import garbage: nothing added");
+        checkEq(2, garbage.invalid, "import garbage: junk lines counted invalid");
+        checkEq(5, store.feedCount(), "import garbage: store unchanged");
+    }
+
+    // ---------------------------------------------------- parallel refresh
+
+    /**
+     * The refresh must announce each feed as it completes (in any order) -
+     * that is what makes the feed list update dynamically - and must fire
+     * the completion exactly once at the end.
+     */
+    private static void testParallelRefreshNotifiesPerFeed() throws Exception {
+        // One endpoint per feed with different, overlapping delays so the
+        // completion order differs from the request order.
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        // Without an executor the built-in server serves requests one at a
+        // time, which would serialize the delays and defeat the test.
+        // Daemon threads so the JVM can exit when main() is done.
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8,
+                new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(final Runnable r) {
+                        Thread t = new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                r.run();
+                            }
+                        }, "rn-test-http");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                }));
+        int[] delays = {400, 50, 250, 120};
+        for (int i = 0; i < delays.length; i++) {
+            final int delay = delays[i];
+            server.createContext("/feed" + i + ".xml", new HttpHandler() {
+                @Override
+                public void handle(HttpExchange ex) throws IOException {
+                    try {
+                        Thread.sleep(delay);
+                    } catch (InterruptedException ignore) {
+                    }
+                    byte[] body = ("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>"
+                            + "<title>Feed " + delay + "</title>"
+                            + "<item><title>i" + delay + "</title><description>d</description></item>"
+                            + "</channel></rss>").getBytes("UTF-8");
+                    ex.sendResponseHeaders(200, body.length);
+                    OutputStream os = ex.getResponseBody();
+                    os.write(body);
+                    os.close();
+                }
+            });
+        }
+        server.start();
+        int port = server.getAddress().getPort();
+
+        File dir = tempDir("rnparallel");
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < delays.length; i++) {
+            if (i > 0) json.append(",");
+            // Empty title: the refresh is then allowed to replace it with the
+            // parsed one ("Feed <delay>"), which is how the test tells feeds apart.
+            json.append(MiniJson.write(new Feed(
+                    "http://127.0.0.1:" + port + "/feed" + i + ".xml", "").toJsonObject()));
+        }
+        json.append("]");
+        FileOutputStream out = new FileOutputStream(new File(dir, "feeds.json"));
+        out.write(json.toString().getBytes("UTF-8"));
+        out.close();
+
+        final FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+
+        final List<String> updatedInOrder = java.util.Collections.synchronizedList(new ArrayList<String>());
+        final AtomicInteger completionCalls = new AtomicInteger();
+        final CountDownLatch done = new CountDownLatch(1);
+
+        store.addListener(new FeedStore.Listener() {
+            @Override
+            public void onFeedsChanged() {
+            }
+
+            @Override
+            public void onFeedUpdated(Feed f) {
+                // Last error null => this feed finished successfully.
+                if (f.lastError == null) updatedInOrder.add(f.title);
+            }
+
+            @Override
+            public void onItemChanged(FeedItem it) {
+            }
+        });
+
+        store.refreshAll(new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                completionCalls.incrementAndGet();
+                done.countDown();
+            }
+        });
+
+        check(done.await(15, TimeUnit.SECONDS), "parallel refresh completes");
+        checkEq(4, updatedInOrder.size(), "parallel refresh: each feed announced");
+        checkEq(1, completionCalls.get(), "parallel refresh: completion fired once");
+
+        // Fast feeds finish before slow ones: dynamic order, not request order.
+        check(updatedInOrder.indexOf("Feed 50") < updatedInOrder.indexOf("Feed 400"),
+                "parallel refresh: faster feed announced earlier");
+        server.stop(0);
     }
 
     // ------------------------------------------------------------- discovery

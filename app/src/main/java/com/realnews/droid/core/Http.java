@@ -247,13 +247,23 @@ public final class Http {
         }
     }
 
-    /** True when the URL's host does not start with "www." yet. */
+    /** True when the URL's host does not start with "www." yet and is a name (not an IP). */
     static boolean canTryWww(String url) {
         int schemeEnd = url.indexOf("://");
         if (schemeEnd <= 0) return false;
         String rest = url.substring(schemeEnd + 3);
         String host = rest.split("/")[0].toLowerCase();
-        return !host.startsWith("www.");
+        if (host.startsWith("www.")) return false;
+        // "www.127.0.0.1" is nonsense: only retry real domain names.
+        boolean hasLetter = false;
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if ((c >= 'a' && c <= 'z')) {
+                hasLetter = true;
+                break;
+            }
+        }
+        return hasLetter;
     }
 
     /** https://cbr.ru/x -> https://www.cbr.ru/x */

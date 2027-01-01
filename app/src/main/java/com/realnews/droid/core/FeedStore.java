@@ -12,6 +12,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -58,14 +59,24 @@ public class FeedStore {
     private final List<Listener> listeners = new ArrayList<Listener>();
 
     private final ExecutorService saveExecutor = Executors.newSingleThreadExecutor(daemonFactory("rn-save"));
-    private final ExecutorService refreshExecutor = Executors.newFixedThreadPool(2, daemonFactory("rn-fetch"));
+    /**
+     * Feed refreshes run in parallel (six at a time). The original iOS app
+     * refreshed two at a time on 2012 hardware; modern phones handle six
+     * sockets easily, and each fetch is hard-capped in time anyway.
+     */
+    private final ExecutorService refreshExecutor = Executors.newFixedThreadPool(6, daemonFactory("rn-fetch"));
 
     private volatile boolean refreshing;
+
+    /** Feed URLs whose site icon we already tried to resolve from HTML. */
+    private final java.util.Set<String> iconResolutionTried = new java.util.HashSet<String>();
 
     // Settings (persisted)
     private int retentionDays = 14;
     private int maxItemsPerFeed = 50;
     private int networkTimeout = 10;
+    /** Set once every feed icon has been re-measured by the quality resolver. */
+    private boolean iconQualityPassDone;
 
     public FeedStore(File baseDir) {
         this.baseDir = baseDir;
@@ -133,6 +144,7 @@ public class FeedStore {
                 maxItemsPerFeed = (int) MiniJson.lng(m, "maxItemsPerFeed");
                 networkTimeout = (int) MiniJson.lng(m, "networkTimeout");
                 if (networkTimeout < 1) networkTimeout = 10;
+                iconQualityPassDone = MiniJson.bool(m, "iconQualityPass");
             }
         } catch (Exception ignore) {
         }
@@ -144,6 +156,7 @@ public class FeedStore {
             m.put("retentionDays", retentionDays);
             m.put("maxItemsPerFeed", maxItemsPerFeed);
             m.put("networkTimeout", networkTimeout);
+            m.put("iconQualityPass", iconQualityPassDone);
             writeText(settingsFile, MiniJson.write(m));
         } catch (Exception ignore) {
         }
@@ -498,7 +511,9 @@ public class FeedStore {
             toRefresh = new ArrayList<Feed>(feeds);
         }
 
-        // Bounded two-at-a-time refresh, like the original's maxConcurrent=2.
+        // Parallel refresh: every finished feed is announced immediately, so
+        // the feed list shows "updated N ago" / errors as they happen -
+        // exactly like the original app did - instead of one final repaint.
         final AtomicInteger remaining = new AtomicInteger(toRefresh.size());
         for (final Feed f : toRefresh) {
             try {
@@ -514,6 +529,8 @@ public class FeedStore {
                             } else {
                                 f.lastError = parsed.error != null ? parsed.error : "Failed to update feed";
                             }
+                            // Announce this feed right away.
+                            notifyFeedUpdated(f);
                         } finally {
                             if (remaining.decrementAndGet() == 0) {
                                 synchronized (FeedStore.this) {
@@ -634,5 +651,311 @@ public class FeedStore {
         if ("starred".equals(mode)) return starredItems();
         if (feed != null) return new ArrayList<FeedItem>(feed.items);
         return Collections.emptyList();
+    }
+
+    // -------------------------------------------------------- favicon fallback
+
+    /**
+     * Resolve a real favicon for a feed, quality-first.
+     *
+     * Candidates, all measured by their REAL pixel size parsed from the
+     * downloaded bytes:
+     *
+     *   - the icon already saved on the feed (when force-re-resolving, so an
+     *     upgrade can only improve an icon, never degrade it),
+     *   - every icon the site's pages declare (feed <link> page first, then
+     *     the feed origin), ordered by the declared sizes attribute,
+     *   - the /favicon.ico guess,
+     *   - the Yandex favicon mirror, then Google's - which know icons for
+     *     sites that hide theirs from non-browser clients (klgd.ru).
+     *
+     * The largest measured candidate wins and is saved into feed.iconURL.
+     * Downloads skip candidates that cannot beat the best found so far, and
+     * stop early once a perfect (>=256px) icon is found.
+     *
+     * @param force re-resolve even when the feed already has a saved icon
+     *              (used by the one-time quality upgrade pass); the saved
+     *              icon then competes with the fresh candidates.
+     */
+    public void maybeResolveFeedIcon(final Feed feed) {
+        maybeResolveFeedIcon(feed, false);
+    }
+
+    public void maybeResolveFeedIcon(final Feed feed, final boolean force) {
+        if (feed == null || feed.url == null) return;
+        if (!force && feed.iconURL != null && feed.iconURL.length() > 0) return;
+        synchronized (iconResolutionTried) {
+            if (!iconResolutionTried.add(feed.url.toLowerCase())) return;
+        }
+        refreshExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                resolveIconInBackground(feed);
+            }
+        });
+    }
+
+    private void resolveIconInBackground(Feed feed) {
+        // Icon downloads get a tighter cap than feed fetches: they are small
+        // files, and a stalled candidate must not hold the whole pass.
+        int t = Math.min(networkTimeout, 8);
+
+        // Step 1: collect candidates from the site's own pages.
+        List<FaviconResolver.Candidate> candidates =
+                new ArrayList<FaviconResolver.Candidate>();
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+
+        // The currently saved icon always participates: it may be the best.
+        if (feed.iconURL != null && feed.iconURL.length() > 0) {
+            candidates.add(new FaviconResolver.Candidate(feed.iconURL, 0, false));
+            seen.add(feed.iconURL);
+        }
+
+        List<String> pages = new ArrayList<String>(3);
+        if (feed.siteURL != null && feed.siteURL.length() > 0) {
+            pages.add(feed.siteURL);
+        }
+        // The feed's own directory often carries the site template (and its
+        // <link rel="icon">) even when the site root does not; the root is
+        // the classic location, so try it too. Both are cheap.
+        String dir = directoryOf(feed.url);
+        if (dir != null && !pages.contains(dir)) {
+            pages.add(dir);
+        }
+        String origin = originOf(feed.url);
+        if (origin != null && !pages.contains(origin)) {
+            pages.add(origin);
+        }
+        for (String page : pages) {
+            Http.Response resp = Http.getBounded(page, t, t + 6L);
+            if (resp.error != null || resp.status < 200 || resp.status >= 400
+                    || resp.body == null || resp.body.length == 0) {
+                continue;
+            }
+            String html = FeedParser.decodeBytes(resp.body);
+            if (html == null) continue;
+            for (FaviconResolver.Candidate c : FaviconResolver.collectCandidates(html, page)) {
+                if (seen.add(c.url)) candidates.add(c);
+            }
+        }
+
+        // Step 2: the /favicon.ico guess.
+        String guessOrigin = originOf(feed.siteURL != null && feed.siteURL.length() > 0
+                ? feed.siteURL : feed.url);
+        if (guessOrigin != null) {
+            String guess = guessOrigin + "favicon.ico";
+            if (seen.add(guess)) {
+                candidates.add(new FaviconResolver.Candidate(guess, 0, false));
+            }
+        }
+
+        // Step 3: favicon mirror services (independent of the site).
+        String host = FaviconResolver.hostOf(
+                feed.siteURL != null && feed.siteURL.length() > 0
+                        ? feed.siteURL : feed.url);
+        for (String service : FaviconResolver.serviceIconCandidates(host)) {
+            if (seen.add(service)) {
+                candidates.add(new FaviconResolver.Candidate(service, 0, true));
+            }
+        }
+
+        // Step 4: download and measure; the largest real pixel size wins.
+        String bestUrl = null;
+        int bestScore = 0;
+        for (FaviconResolver.Candidate c : candidates) {
+            if (bestScore >= FaviconResolver.PERFECT_SIZE) break;
+            // A candidate with a known declared size cannot win when
+            // something bigger was already measured.
+            if (c.declared > 0 && c.declared < bestScore) continue;
+            // Mirrors max out around 64px: skip them once we have that much.
+            if (c.mirror && bestScore >= 64) continue;
+            Http.Response r = Http.getBounded(c.url, t, t + 6L);
+            if (r.error != null || r.status != 200 || !FaviconResolver.looksLikeImageBytes(r.body)) {
+                continue;
+            }
+            int score = FaviconResolver.imageScore(r.body);
+            if (score > bestScore) {
+                bestScore = score;
+                bestUrl = c.url;
+            }
+        }
+
+        if (bestUrl != null && !bestUrl.equals(feed.iconURL)) {
+            feed.iconURL = bestUrl;
+            save();
+            notifyFeedUpdated(feed);
+        }
+        // Nothing better found: whatever is saved stays; when nothing is
+        // saved the /favicon.ico guess keeps serving as before.
+    }
+
+    // ------------------------------------------- one-time icon quality pass
+
+    /**
+     * True until the first launch of a build with the quality resolver:
+     * older builds saved the first working icon they found, which sometimes
+     * was a 16px mirror thumbnail while the site had a proper 192px one.
+     * The pass re-measures every feed's icon once, with the saved icon
+     * participating, so icons can only improve.
+     */
+    public boolean needsIconQualityPass() {
+        return !iconQualityPassDone;
+    }
+
+    public void markIconQualityPassDone() {
+        iconQualityPassDone = true;
+        saveSettings();
+    }
+
+    static String originOf(String url) {
+        int schemeEnd = url == null ? -1 : url.indexOf("://");
+        if (schemeEnd <= 0) return null;
+        String rest = url.substring(schemeEnd + 3);
+        int slash = rest.indexOf('/');
+        return slash >= 0
+                ? url.substring(0, schemeEnd + 3) + rest.substring(0, slash + 1)
+                : url + "/";
+    }
+
+    /**
+     * The directory part of a URL's path: ".../site1/feed.xml" (query
+     * stripped) -> ".../site1/". Feeds often live in a subdirectory whose
+     * page carries the site template and its icon declarations.
+     */
+    static String directoryOf(String url) {
+        if (url == null) return null;
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd <= 0) return null;
+        int query = url.indexOf('?');
+        String base = query >= 0 ? url.substring(0, query) : url;
+        int slash = base.lastIndexOf('/');
+        // No path beyond the host: fall back to the root.
+        if (slash <= schemeEnd + 2) return originOf(url);
+        return base.substring(0, slash + 1);
+    }
+
+    /** Rough "is this a host" check for plain-text imports: needs a dot. */
+    private static boolean looksLikeHost(String s) {
+        if (s.startsWith("http://") || s.startsWith("https://")) {
+            return s.indexOf('.', s.indexOf("://") + 3) >= 0;
+        }
+        return s.indexOf('.') >= 0;
+    }
+
+    // ------------------------------------------------------ export / import
+
+    /**
+     * All feeds as a shareable JSON document (url, title, category), ready
+     * for the clipboard or a messenger message.
+     */
+    public String exportFeeds() {
+        List<Feed> snapshot;
+        synchronized (this) {
+            snapshot = new ArrayList<Feed>(feeds);
+        }
+        List<Object> arr = new ArrayList<Object>(snapshot.size());
+        for (Feed f : snapshot) {
+            Map<String, Object> m = new java.util.LinkedHashMap<String, Object>();
+            m.put("url", f.url);
+            m.put("title", f.title);
+            m.put("category", f.category == null ? "" : f.category);
+            arr.add(m);
+        }
+        return MiniJson.write(arr);
+    }
+
+    /** Result of an import: how many feeds were added / already present. */
+    public static final class ImportResult {
+        public int added;
+        public int skipped;
+        public int invalid;
+    }
+
+    /**
+     * Import feeds from clipboard text. Accepts the app's own JSON export
+     * ({@code [{"url":..., "title":..., "category":...}]}) or a plain list
+     * with one feed URL per line. Feeds whose URL already exists are
+     * skipped; the rest are added immediately (their titles get filled in
+     * by the next refresh).
+     */
+    public ImportResult importFeeds(String text) {
+        ImportResult res = new ImportResult();
+        if (text == null) return res;
+        String trimmed = text.trim();
+        if (trimmed.length() == 0) return res;
+
+        List<Object> candidates = new ArrayList<Object>();
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            try {
+                Object parsed = MiniJson.parse(trimmed);
+                if (parsed instanceof List) {
+                    candidates.addAll((List<?>) parsed);
+                } else if (parsed instanceof Map) {
+                    candidates.add(parsed);
+                }
+            } catch (Exception badJson) {
+                candidates.clear();
+            }
+        }
+        if (candidates.isEmpty()) {
+            // Plain text: one URL per line. Lines with spaces or without a
+            // dot are junk, not feeds - they count as invalid.
+            for (String line : trimmed.split("\\r?\\n")) {
+                String l = line.trim();
+                if (l.length() == 0 || l.startsWith("#")) continue;
+                if (l.contains(" ") || !looksLikeHost(l)) {
+                    res.invalid++;
+                    continue;
+                }
+                Map<String, Object> m = new java.util.LinkedHashMap<String, Object>();
+                m.put("url", l);
+                candidates.add(m);
+            }
+        }
+
+        java.util.Set<String> existing = new java.util.HashSet<String>();
+        synchronized (this) {
+            for (Feed f : feeds) {
+                if (f.url != null) existing.add(f.url.toLowerCase());
+            }
+        }
+
+        List<Feed> toAdd = new ArrayList<Feed>();
+        for (Object o : candidates) {
+            if (!(o instanceof Map)) {
+                res.invalid++;
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> m = (Map<String, Object>) o;
+            String url = MiniJson.str(m, "url").trim();
+            if (url.length() == 0) {
+                res.invalid++;
+                continue;
+            }
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                url = "https://" + url;
+            }
+            if (existing.contains(url.toLowerCase())) {
+                res.skipped++;
+                continue;
+            }
+            String title = MiniJson.str(m, "title").trim();
+            String category = MiniJson.str(m, "category").trim();
+            Feed f = new Feed(url, title.length() > 0 ? title : url);
+            f.category = category;
+            toAdd.add(f);
+            existing.add(url.toLowerCase());
+        }
+
+        if (!toAdd.isEmpty()) {
+            synchronized (this) {
+                feeds.addAll(toAdd);
+            }
+            save();
+            notifyFeedsChanged();
+        }
+        res.added = toAdd.size();
+        return res;
     }
 }

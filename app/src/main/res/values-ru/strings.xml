@@ -123,4 +123,11 @@
     <string name="language">Язык</string>
     <string name="lang_system">Системный</string>
     <string name="reorder_feeds">Порядок лент</string>
+
+    <!-- Feed export / import -->
+    <string name="export_feeds">Экспорт лент</string>
+    <string name="export_result">Скопировано лент: %d (ссылки, названия, категории) в буфер обмена в формате JSON.</string>
+    <string name="import_feeds">Импорт лент</string>
+    <string name="import_result">Добавлено: %d.\nУже существуют: %d.</string>
+    <string name="import_empty">В буфере обмена нет списка лент. Скопируйте JSON-экспорт приложения или укажите по одной ссылке на строку.</string>
 </resources>

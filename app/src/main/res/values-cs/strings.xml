@@ -123,4 +123,11 @@
     <string name="language">Jazyk</string>
     <string name="lang_system">Systémový</string>
     <string name="reorder_feeds">Uspořádat kanály</string>
+
+    <!-- Feed export / import -->
+    <string name="export_feeds">Export kanálů</string>
+    <string name="export_result">Zkopírováno kanálů: %d (URL, názvy, kategorie) do schránky jako JSON.</string>
+    <string name="import_feeds">Import kanálů</string>
+    <string name="import_result">Přidáno: %d.\nJiž existují: %d.</string>
+    <string name="import_empty">Ve schránce není seznam kanálů. Zkopírujte JSON export aplikace nebo zadejte jednu URL kanálu na řádek.</string>
 </resources>

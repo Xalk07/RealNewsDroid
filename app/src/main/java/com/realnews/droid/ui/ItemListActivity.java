@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
@@ -395,6 +396,34 @@ public class ItemListActivity extends BaseActivity {
 
     // --------------------------------------------------------------------- rows
 
+    /**
+     * Size the row's preview by the bitmap's own aspect ratio: fixed height,
+     * width = height * aspect, clamped so extreme shapes stay reasonable.
+     * Called only once the bitmap exists - until then the view stays GONE
+     * and the text flows from the left edge.
+     */
+    private void applyThumb(ImageView view, Bitmap bmp) {
+        if (view == null || bmp == null) return;
+        float aspect = bmp.getHeight() == 0 ? 1f : bmp.getWidth() / (float) bmp.getHeight();
+        int h = Ui.dp(this, 64);
+        int w = Math.round(h * aspect);
+        int minW = Ui.dp(this, 40);
+        int maxW = Ui.dp(this, 112);
+        if (w < minW) w = minW;
+        if (w > maxW) w = maxW;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) view.getLayoutParams();
+        if (lp == null) {
+            lp = new LinearLayout.LayoutParams(w, h);
+        } else {
+            lp.width = w;
+            lp.height = h;
+        }
+        view.setLayoutParams(lp);
+        view.setImageBitmap(bmp);
+        ImageLoader.applyEinkFilter(view);
+        view.setVisibility(View.VISIBLE);
+    }
+
     private class ItemAdapter extends BaseAdapter {
 
         @Override
@@ -493,17 +522,36 @@ public class ItemListActivity extends BaseActivity {
             detail.setText(det);
             detail.setTextColor(ThemeManager.rowTextColors(ThemeManager.textSecondary()));
 
-            String thumb = item.thumbnailURL;
+            // Preview image, iOS-style reflow: no space is reserved until
+            // the bitmap is actually there (the text starts at the left
+            // edge meanwhile), and once loaded the view is sized by the
+            // image's own aspect ratio - wide pictures take more room,
+            // narrow ones less, proportions always preserved.
+            final String thumb = item.thumbnailURL;
+            final ImageView thumbView = image;
             if (thumb != null && thumb.length() > 0) {
-                image.setVisibility(View.VISIBLE);
-                if (!RealNewsApp.get(ItemListActivity.this).images().recentlyFailed(thumb)) {
-                    RealNewsApp.get(ItemListActivity.this).images().display(image, thumb, 0);
+                thumbView.setTag(thumb);
+                android.graphics.Bitmap cached =
+                        RealNewsApp.get(ItemListActivity.this).images().cached(thumb);
+                if (cached != null) {
+                    applyThumb(thumbView, cached);
                 } else {
-                    image.setImageDrawable(null);
+                    thumbView.setVisibility(View.GONE);
+                    RealNewsApp.get(ItemListActivity.this).images().request(thumb, new ImageLoader.Listener() {
+                        @Override
+                        public void onImageLoaded(String u) {
+                            // The row may have been recycled for another item.
+                            if (!thumb.equals(thumbView.getTag())) return;
+                            android.graphics.Bitmap b =
+                                    RealNewsApp.get(ItemListActivity.this).images().cached(u);
+                            applyThumb(thumbView, b); // stays hidden when null
+                        }
+                    });
                 }
             } else {
-                image.setVisibility(View.GONE);
-                image.setImageDrawable(null);
+                thumbView.setTag(null);
+                thumbView.setVisibility(View.GONE);
+                thumbView.setImageDrawable(null);
             }
             return row;
         }

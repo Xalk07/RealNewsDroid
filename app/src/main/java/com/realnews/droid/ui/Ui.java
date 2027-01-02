@@ -82,6 +82,16 @@ public final class Ui {
                 .format(new java.util.Date(epochMillis));
     }
 
+    /**
+     * The exact publication moment in the device's own timezone and locale,
+     * e.g. "31 декабря 2026 г., 02:00" (LONG date + SHORT time).
+     */
+    public static String exactDateTime(Context c, long epochMillis) {
+        java.text.DateFormat df = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.LONG, java.text.DateFormat.SHORT);
+        return df.format(new java.util.Date(epochMillis));
+    }
+
     // -------------------------------------------------------------- underline
 
     /** Spannable with an underline across the whole text (e-ink errors). */

@@ -81,6 +81,9 @@ public class FeedListActivity extends BaseActivity {
             @Override
             public boolean onItemLongClick(android.widget.AdapterView<?> parent, View view,
                                            int position, long id) {
+                // A pull-to-refresh drag that lingers is NOT a long press:
+                // the finger moved down to refresh, so no context menu.
+                if (list.isPullGestureActive()) return false;
                 int row = position - 1;
                 if (row >= 2) {
                     showFeedMenu(row - 2);
@@ -125,7 +128,25 @@ public class FeedListActivity extends BaseActivity {
         android.app.ActionBar ab = getActionBar();
         if (ab != null) {
             ThemeManager.styleActionBar(this, ab, false);
-            ab.setTitle(R.string.app_name);
+            // A custom compact title: the stock title container keeps a
+            // wide reserved gap where the home icon used to live. With the
+            // custom view the title occupies only its text width, and the
+            // menu buttons (forced to always show, see below) pack right
+            // after it.
+            ab.setDisplayShowTitleEnabled(false);
+            TextView title = new TextView(this);
+            title.setText(R.string.app_name);
+            title.setTextSize(19);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            title.setTextColor(ThemeManager.isEink() ? Color.BLACK : Color.WHITE);
+            int pad = Ui.dp(this, 6);
+            title.setPadding(pad, 0, pad, 0);
+            android.app.ActionBar.LayoutParams lp = new android.app.ActionBar.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            ab.setDisplayShowCustomEnabled(true);
+            ab.setCustomView(title, lp);
         }
     }
 
@@ -273,24 +294,38 @@ public class FeedListActivity extends BaseActivity {
         final Feed feed = feeds.get(index);
         AlertDialog.Builder b = new AlertDialog.Builder(this);
         b.setTitle(feed.title);
-        b.setItems(new CharSequence[]{
-                getString(R.string.open_articles),
-                getString(R.string.edit_feed),
-                getString(R.string.copy_link),
-                getString(R.string.delete)
-        }, new DialogInterface.OnClickListener() {
+
+        // 0 open, 1 edit, 2 copy link, 3 refresh favicon; "Delete" comes
+        // last and never for the pinned release-notes feed.
+        java.util.ArrayList<String> labels = new java.util.ArrayList<String>();
+        final int ACT_OPEN = 0, ACT_EDIT = 1, ACT_COPY = 2, ACT_FAVICON = 3;
+        int deleteAt = -1;
+        labels.add(getString(R.string.open_articles));
+        labels.add(getString(R.string.edit_feed));
+        labels.add(getString(R.string.copy_link));
+        labels.add(getString(R.string.refresh_favicon));
+        if (!feed.pinned) {
+            deleteAt = labels.size();
+            labels.add(getString(R.string.delete));
+        }
+        final int deleteIndex = deleteAt;
+
+        b.setItems(labels.toArray(new CharSequence[labels.size()]), new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
-                if (which == 0) {
+                if (which == ACT_OPEN) {
                     openItems("feed", feed);
-                } else if (which == 1) {
+                } else if (which == ACT_EDIT) {
                     Intent i = new Intent(FeedListActivity.this, AddFeedActivity.class);
                     i.putExtra("feedUrl", feed.url);
                     startActivity(i);
-                } else if (which == 2) {
+                } else if (which == ACT_COPY) {
                     Ui.copyToClipboard(FeedListActivity.this, feed.url);
                     Ui.toast(FeedListActivity.this, R.string.copied_to_clipboard);
-                } else if (which == 3) {
+                } else if (which == ACT_FAVICON) {
+                    Ui.toast(FeedListActivity.this, R.string.favicon_refreshing);
+                    store().refreshFeedIcon(feed);
+                } else if (which == deleteIndex && deleteIndex >= 0) {
                     confirmDelete(feed);
                 }
             }
@@ -300,6 +335,7 @@ public class FeedListActivity extends BaseActivity {
     }
 
     private void confirmDelete(final Feed feed) {
+        if (feed.pinned) return; // the release-notes feed is permanent
         new AlertDialog.Builder(this)
                 .setTitle(feed.title)
                 .setMessage(getString(R.string.delete) + " “"
@@ -320,19 +356,21 @@ public class FeedListActivity extends BaseActivity {
     public boolean onCreateOptionsMenu(Menu menu) {
         int iconColor = ThemeManager.isEink() ? Color.BLACK : Color.WHITE;
         int is = Ui.dp(this, 24);
+        // ALWAYS (not IF_ROOM): with the compact custom title there is room
+        // for all four on any phone, so nothing hides behind the overflow.
         menu.add(0, MENU_ADD, 0, R.string.add_feed)
                 .setIcon(IconPainter.plus(is, iconColor))
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(0, MENU_REORDER, 0,
                 editingFeeds ? R.string.done : R.string.reorder_feeds)
                 .setIcon(IconPainter.chevronUp(is, iconColor))
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(0, MENU_REFRESH, 0, R.string.refresh)
                 .setIcon(IconPainter.refresh(is, iconColor))
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(0, MENU_SETTINGS, 0, R.string.settings)
                 .setIcon(IconPainter.gear(is, iconColor))
-                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         return true;
     }
 
@@ -612,8 +650,12 @@ public class FeedListActivity extends BaseActivity {
                 Ui.setErrorText(detail, getString(R.string.error) + ": " + feed.lastError);
                 detail.setTextColor(ThemeManager.rowTextColors(ThemeManager.errorText()));
             } else if (feed.lastUpdated > 0) {
-                detail.setText(getString(R.string.updated,
-                        Ui.relativeDate(FeedListActivity.this, feed.lastUpdated)));
+                String rel = Ui.relativeDate(FeedListActivity.this, feed.lastUpdated);
+                if (feed.newCount > 0) {
+                    detail.setText(getString(R.string.updated_new, rel, feed.newCount));
+                } else {
+                    detail.setText(getString(R.string.updated, rel));
+                }
                 detail.setTextColor(ThemeManager.rowTextColors(ThemeManager.textSecondary()));
             } else {
                 detail.setText(feed.url);

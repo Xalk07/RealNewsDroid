@@ -49,6 +49,8 @@ import java.util.TreeMap;
 public class ArticleActivity extends Activity {
 
     public static final String IMG_SCHEME = "realnews-img://";
+    /** The template's JS tap interceptor routes every link click through this. */
+    public static final String OPEN_SCHEME = "realnews-open://";
 
     private static final int MENU_OPEN = 1;
     private static final int MENU_COPY = 2;
@@ -205,27 +207,79 @@ public class ArticleActivity extends Activity {
             }
         }
         wv.setWebViewClient(new WebViewClient() {
+            // Modern WebViews call the WebResourceRequest variant and only
+            // fall back to the String one when the new method is absent -
+            // overriding BOTH is the only reliable combination.
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url != null && url.startsWith(IMG_SCHEME)) {
-                    String raw = url.substring(IMG_SCHEME.length());
-                    String imgUrl;
-                    try {
-                        imgUrl = java.net.URLDecoder.decode(raw, "utf-8");
-                    } catch (Exception e) {
-                        imgUrl = raw;
-                    }
-                    openImageViewer(imgUrl);
+                return handleUrl(view, url);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                try {
+                    return handleUrl(view, request.getUrl().toString());
+                } catch (Throwable t) {
                     return true;
                 }
-                if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
-                    Ui.openUrl(ArticleActivity.this, url);
-                    return true;
-                }
-                return true;
             }
         });
         return wv;
+    }
+
+    /** Central navigation handler for the article WebView. */
+    private boolean handleUrl(WebView view, String url) {
+        if (url == null) return true;
+
+        if (url.startsWith(IMG_SCHEME)) {
+            openImageViewer(decode(url.substring(IMG_SCHEME.length())));
+            return true;
+        }
+        if (url.startsWith(OPEN_SCHEME)) {
+            openExternally(view, decode(url.substring(OPEN_SCHEME.length())));
+            return true;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            openExternally(view, url);
+            return true;
+        }
+        return true; // anything else goes nowhere
+    }
+
+    private String decode(String raw) {
+        try {
+            return java.net.URLDecoder.decode(raw, "utf-8");
+        } catch (Exception e) {
+            return raw;
+        }
+    }
+
+    /**
+     * Open a link outside the app; every failure path still does something
+     * visible, so a tap can never be a complete no-op.
+     */
+    private void openExternally(final WebView view, final String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return;
+        } catch (Exception noDefaultHandler) {
+        }
+        try {
+            startActivity(Intent.createChooser(
+                    new Intent(Intent.ACTION_VIEW, Uri.parse(url)), null));
+            return;
+        } catch (Exception noChooser) {
+        }
+        // No browser at all: show the page in place.
+        try {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    view.loadUrl(url);
+                }
+            });
+        } catch (Throwable ignore) {
+        }
     }
 
     private String readAsset(String name) {
@@ -279,9 +333,15 @@ public class ArticleActivity extends Activity {
         if (item.author != null && item.author.length() > 0) {
             meta.append("<span class='author'>").append(HtmlUtil.escapeHtml(item.author)).append("</span>");
         }
-        String date = item.publishDate > 0
-                ? Ui.relativeDate(this, item.publishDate)
-                : (item.publishDateString != null ? item.publishDateString : "");
+        // "1 день назад (31 декабря 2026 г., 02:00)" - relative first, then
+        // the exact publication moment in the device's timezone and locale.
+        String date;
+        if (item.publishDate > 0) {
+            date = Ui.relativeDate(this, item.publishDate)
+                    + " (" + Ui.exactDateTime(this, item.publishDate) + ")";
+        } else {
+            date = item.publishDateString != null ? item.publishDateString : "";
+        }
         if (date.length() > 0) {
             if (meta.length() > 0) meta.append(" &bull; ");
             meta.append(HtmlUtil.escapeHtml(date));
@@ -290,21 +350,6 @@ public class ArticleActivity extends Activity {
             if (meta.length() > 0) meta.append(" &bull; ");
             meta.append("<a href='").append(HtmlUtil.escapeHtml(item.link)).append("'>")
                     .append(HtmlUtil.escapeHtml(getString(R.string.source))).append("</a>");
-        }
-
-        String enclosure = "";
-        if (item.enclosureURL != null && item.enclosureURL.length() > 0) {
-            String type = item.enclosureType == null ? "" : item.enclosureType.toLowerCase();
-            if (type.startsWith("image/")) {
-                enclosure = "<div class='article-content'><img src='" + HtmlUtil.escapeHtml(item.enclosureURL)
-                        + "' alt='' onerror=\"this.style.display='none'\"/></div>";
-            } else if (!item.hasAudioEnclosure()) {
-                enclosure = "<div class='enclosure-box'>"
-                        + "<a href='" + HtmlUtil.escapeHtml(item.enclosureURL) + "'>"
-                        + HtmlUtil.escapeHtml(getString(R.string.download_attachment)) + "</a>"
-                        + " <small>(" + HtmlUtil.escapeHtml(item.enclosureType == null ? "file" : item.enclosureType)
-                        + ", " + HtmlUtil.formatBytes(item.enclosureLength) + ")</small></div>";
-            }
         }
 
         String content;
@@ -317,6 +362,48 @@ public class ArticleActivity extends Activity {
         } else {
             content = "";
         }
+
+        // The feed's preview picture: shown ONLY when the article itself
+        // carries no image, so articles with their own pictures never get
+        // a duplicate on top.
+        boolean contentHasImg = content != null
+                && content.toLowerCase(java.util.Locale.US).contains("<img");
+        String previewUrl = null;
+        if (!contentHasImg) {
+            previewUrl = item.leadImageURL != null && item.leadImageURL.length() > 0
+                    ? item.leadImageURL : item.thumbnailURL;
+        }
+        String preview = "";
+        if (previewUrl != null && previewUrl.length() > 0) {
+            preview = "<div class='article-content'><img src='" + HtmlUtil.escapeHtml(previewUrl)
+                    + "' alt='' onerror=\"this.style.display='none'\"/></div>";
+            content = preview + content;
+        }
+
+        String enclosure = "";
+        if (item.enclosureURL != null && item.enclosureURL.length() > 0) {
+            String type = item.enclosureType == null ? "" : item.enclosureType.toLowerCase();
+            if (type.startsWith("image/")) {
+                // Skip the enclosure image when the article (or the preview
+                // we just added) already shows the very same picture.
+                boolean duplicate = contentHasImg
+                        || (previewUrl != null && item.enclosureURL.equals(previewUrl));
+                if (!duplicate) {
+                    enclosure = "<div class='article-content'><img src='" + HtmlUtil.escapeHtml(item.enclosureURL)
+                            + "' alt='' onerror=\"this.style.display='none'\"/></div>";
+                }
+            } else if (!item.hasAudioEnclosure()) {
+                enclosure = "<div class='enclosure-box'>"
+                        + "<a href='" + HtmlUtil.escapeHtml(item.enclosureURL) + "'>"
+                        + HtmlUtil.escapeHtml(getString(R.string.download_attachment)) + "</a>"
+                        + " <small>(" + HtmlUtil.escapeHtml(item.enclosureType == null ? "file" : item.enclosureType)
+                        + ", " + HtmlUtil.formatBytes(item.enclosureLength) + ")</small></div>";
+            }
+        }
+
+        // Habr-style feeds end with "Читать далее" links carrying
+        // target="_blank", which old WebViews swallow silently.
+        content = HtmlUtil.stripTargetBlank(content);
 
         String extra = renderExtraData();
 

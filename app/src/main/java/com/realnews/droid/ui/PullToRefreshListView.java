@@ -125,6 +125,15 @@ public class PullToRefreshListView extends ListView {
         return refreshing;
     }
 
+    /**
+     * True while the user is pulling (or a refresh is running): a finger
+     * that lingers on the way down is a pull gesture, not a long press, so
+     * the feed context menu must not pop up for it.
+     */
+    public boolean isPullGestureActive() {
+        return pulling || refreshing || pullDistance > 8f;
+    }
+
     /** Expand the header and show the spinner (or the label on e-ink). */
     public void startRefreshUI() {
         refreshing = true;

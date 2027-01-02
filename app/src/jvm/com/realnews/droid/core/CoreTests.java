@@ -30,6 +30,7 @@ public class CoreTests {
     private static final List<String> failures = new ArrayList<String>();
 
     public static void main(String[] args) throws Exception {
+        FeedStore.pinnedEnsureEnabled = false; // re-enabled inside the pinned test
         testMiniJson();
         testDateParser();
         testHtmlUtil();
@@ -56,6 +57,11 @@ public class CoreTests {
         testCollectCandidates();
         testFaviconResolutionFlow();
         testIconQualitySelection();
+        testStripTargetBlank();
+        testPinnedFeed();
+        testNewCountOnRefresh();
+        testPurgeDuringRefresh();
+        testNewCountIgnoresRetentionRelist();
         testFeedExportImport();
         testParallelRefreshNotifiesPerFeed();
 
@@ -1311,6 +1317,310 @@ public class CoreTests {
         arr.add(f.toJsonObject());
         out.write(MiniJson.write(arr).getBytes("UTF-8"));
         out.close();
+    }
+
+    // ------------------------------------------------------ target=_blank fix
+
+    private static void testStripTargetBlank() {
+        String html = "<p><a href=\"https://habr.com/x\" target=\"_blank\">Читать далее</a></p>";
+        String out = HtmlUtil.stripTargetBlank(html);
+        check(out.contains("href=\"https://habr.com/x\"") && !out.toLowerCase().contains("target"),
+                "stripTargetBlank: double-quoted target removed, href intact");
+
+        String single = "<a target='_blank' href='https://y.com/'>A</a>";
+        String out2 = HtmlUtil.stripTargetBlank(single);
+        check(out2.contains("href='https://y.com/'") && !out2.toLowerCase().contains("target"),
+                "stripTargetBlank: single-quoted target removed");
+
+        String none = "<a href='https://z.com/'>B</a>";
+        check(none == HtmlUtil.stripTargetBlank(none), "stripTargetBlank: untouched passthrough");
+    }
+
+    // --------------------------------------------------------- pinned feed
+
+    /**
+     * The release-notes feed is permanent for every install: created when
+     * missing (new and old users alike), never deletable, but reorderable.
+     */
+    private static void testPinnedFeed() throws Exception {
+        FeedStore.pinnedEnsureEnabled = true;
+        try {
+            File dir = tempDir("rnpinned");
+            FeedStore store = new FeedStore(dir); // fresh install
+            checkEq(7, store.feedCount(), "pinned: 6 defaults + the release feed");
+            Feed pinned = store.feeds().get(6);
+            check(pinned.url.equals(FeedStore.PINNED_FEED_URL) && pinned.pinned,
+                    "pinned: release feed present and flagged");
+
+            // Deletion is refused.
+            store.removeFeed(pinned);
+            checkEq(7, store.feedCount(), "pinned: delete ignored");
+
+            // Reordering works.
+            store.moveFeed(6, 0);
+            check(store.feeds().get(0).url.equals(FeedStore.PINNED_FEED_URL),
+                    "pinned: moved to the top");
+
+            // Persists; no duplicate appears on reload.
+            store.flushPendingSaves();
+            FeedStore reloaded = new FeedStore(dir);
+            int seen = 0;
+            for (Feed f : reloaded.feeds()) {
+                if (f.url.equals(FeedStore.PINNED_FEED_URL)) {
+                    seen++;
+                    check(f.pinned, "pinned: flag survives reload");
+                }
+            }
+            checkEq(1, seen, "pinned: exactly one release feed after reload");
+            check(reloaded.feeds().get(0).url.equals(FeedStore.PINNED_FEED_URL),
+                    "pinned: position survives reload");
+
+            // addFeed of the same URL returns the existing pinned feed.
+            final CountDownLatch dup = new CountDownLatch(1);
+            final List<Feed> got = new ArrayList<Feed>();
+            reloaded.addFeed(FeedStore.PINNED_FEED_URL, "Other title", null,
+                    new FeedStore.Callback<FeedStore.AddResult>() {
+                        @Override
+                        public void onResult(FeedStore.AddResult r) {
+                            if (r.feed != null) got.add(r.feed);
+                            dup.countDown();
+                        }
+                    });
+            dup.await(10, TimeUnit.SECONDS);
+            check(got.size() == 1 && got.get(0).pinned, "pinned: duplicate add returns the pinned feed");
+        } finally {
+            FeedStore.pinnedEnsureEnabled = false;
+        }
+    }
+
+    // ------------------------------------------------------------- new count
+
+    /** applyParsedFeed counts genuinely new items for "Обновлено: … Новых: N". */
+    private static void testNewCountOnRefresh() throws Exception {
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        server.setExecutor(daemonHttpExecutor());
+        final String xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>NewCount feed</title>"
+                + "<item><title>one</title><guid>g1</guid><description>a</description></item>"
+                + "<item><title>two</title><guid>g2</guid><description>b</description></item>"
+                + "</channel></rss>";
+        server.createContext("/feed.xml", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = xml.getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+
+        File dir = tempDir("rnnewcount");
+        Feed seedFeed = new Feed("http://127.0.0.1:" + port + "/feed.xml", "NewCount feed");
+        FeedItem existing = new FeedItem();
+        existing.identifier = "g1";
+        existing.title = "one";
+        existing.isRead = true;
+        existing.publishDate = System.currentTimeMillis();
+        seedFeed.items.add(existing);
+        FileOutputStream out = new FileOutputStream(new File(dir, "feeds.json"));
+        List<Object> arr = new ArrayList<Object>();
+        arr.add(seedFeed.toJsonObject());
+        out.write(MiniJson.write(arr).getBytes("UTF-8"));
+        out.close();
+
+        FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+        Feed feed = store.feeds().get(0);
+        checkEq(1, feed.items.size(), "newCount: one existing item seeded");
+
+        final CountDownLatch done = new CountDownLatch(1);
+        store.refreshFeed(feed, false, new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                done.countDown();
+            }
+        });
+        check(done.await(10, TimeUnit.SECONDS), "newCount: refresh completed");
+
+        checkEq(2, feed.items.size(), "newCount: both items after refresh");
+        checkEq(1, feed.newCount, "newCount: exactly one genuinely new item");
+        check(feed.lastUpdated > 0, "newCount: lastUpdated set");
+
+        // A second identical refresh finds nothing new.
+        final CountDownLatch done2 = new CountDownLatch(1);
+        store.refreshFeed(feed, false, new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                done2.countDown();
+            }
+        });
+        done2.await(10, TimeUnit.SECONDS);
+        checkEq(0, feed.newCount, "newCount: second refresh reports zero new");
+
+        // newCount survives persistence.
+        store.flushPendingSaves();
+        FeedStore reloaded = new FeedStore(dir);
+        checkEq(0, reloaded.feeds().get(0).newCount, "newCount: persisted");
+
+        server.stop(0);
+    }
+
+    // ---------------------------------------------------- retention at refresh
+
+    /**
+     * The retention purge must run BEFORE the feed is announced, so the
+     * unread badge shows its final value right away (task: the count used
+     * to shrink visibly a moment after the refresh).
+     */
+    private static void testPurgeDuringRefresh() throws Exception {
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        server.setExecutor(daemonHttpExecutor());
+        final String xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Purge feed</title>"
+                + "<item><title>old</title><guid>g1</guid><description>a</description>"
+                + "<pubDate>Thu, 01 Jan 2026 00:00:00 +0000</pubDate></item>"
+                + "</channel></rss>";
+        server.createContext("/feed.xml", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = xml.getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+
+        File dir = tempDir("rnpurge");
+        writeSeedFeed(dir, "http://127.0.0.1:" + port + "/feed.xml", "Purge feed", null);
+        final FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+        store.setRetentionDays(30);
+        final Feed feed = store.feeds().get(0);
+
+        final CountDownLatch done = new CountDownLatch(1);
+        final List<Integer> announcedCount = new ArrayList<Integer>();
+        store.addListener(new FeedStore.Listener() {
+            @Override
+            public void onFeedsChanged() {
+            }
+
+            @Override
+            public void onFeedUpdated(Feed f) {
+                announcedCount.add(f.items.size());
+                done.countDown();
+            }
+
+            @Override
+            public void onItemChanged(FeedItem it) {
+            }
+        });
+        store.refreshFeed(feed, false, new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                done.countDown();
+            }
+        });
+        check(done.await(10, TimeUnit.SECONDS), "purge: refresh completed");
+
+        // The single item is a year old: the announcement and the final
+        // state must both show zero items (filtered, never shrinking after).
+        checkEq(0, feed.items.size(), "purge: old item removed at refresh");
+        check(!announcedCount.isEmpty() && announcedCount.get(0) == 0,
+                "purge: announcement already carried the filtered count");
+
+        server.stop(0);
+    }
+
+    // ---------------------------------------- retention re-listing ("5438")
+
+    /**
+     * The reported "Новых" must be the growth of the UNREAD count, not the
+     * count of items the feed lists that the store no longer remembers.
+     * A feed that re-lists old (retention-purged) items reports zero new -
+     * the real-world case where "New: 5438" appeared on a fully read feed.
+     */
+    private static void testNewCountIgnoresRetentionRelist() throws Exception {
+        HttpServer server = HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        server.setExecutor(daemonHttpExecutor());
+        final String xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Relist feed</title>"
+                + "<item><title>ancient</title><guid>g1</guid><description>a</description>"
+                + "<pubDate>Thu, 01 Jan 2026 00:00:00 +0000</pubDate></item>"
+                + "</channel></rss>";
+        server.createContext("/feed.xml", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = xml.getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        server.start();
+        int port = server.getAddress().getPort();
+
+        // A feed whose stored copy was already retention-purged (no items).
+        File dir = tempDir("rnrelist");
+        writeSeedFeed(dir, "http://127.0.0.1:" + port + "/feed.xml", "Relist feed", null);
+        FeedStore store = new FeedStore(dir);
+        store.setNetworkTimeout(5);
+        store.setRetentionDays(30);
+        Feed feed = store.feeds().get(0);
+
+        final CountDownLatch done = new CountDownLatch(1);
+        store.refreshFeed(feed, false, new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                done.countDown();
+            }
+        });
+        check(done.await(10, TimeUnit.SECONDS), "relist: refresh completed");
+
+        // The feed re-listed an ancient item; retention filtered it back
+        // out, the unread count never grew, so nothing is "new".
+        checkEq(0, feed.items.size(), "relist: ancient item filtered");
+        checkEq(0, feed.newCount, "relist: nothing reported as new (was the 5438 bug)");
+
+        // Now a genuinely new item arrives -> exactly one new.
+        final String xml2 = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Relist feed</title>"
+                + "<item><title>fresh</title><guid>g2</guid><description>b</description>"
+                + "<pubDate>" + rfc8601Now() + "</pubDate></item>"
+                + "</channel></rss>";
+        server.removeContext("/feed.xml");
+        server.createContext("/feed.xml", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                byte[] body = xml2.getBytes("UTF-8");
+                ex.sendResponseHeaders(200, body.length);
+                OutputStream os = ex.getResponseBody();
+                os.write(body);
+                os.close();
+            }
+        });
+        final CountDownLatch done2 = new CountDownLatch(1);
+        store.refreshFeed(feed, false, new FeedStore.Callback<Boolean>() {
+            @Override
+            public void onResult(Boolean ok) {
+                done2.countDown();
+            }
+        });
+        done2.await(10, TimeUnit.SECONDS);
+        checkEq(1, feed.unreadCount(), "relist: one unread after the fresh item");
+        checkEq(1, feed.newCount, "relist: exactly one reported as new");
+
+        server.stop(0);
+    }
+
+    /** RFC 822 "now" for freshly published test items. */
+    private static String rfc8601Now() {
+        String d = new java.text.SimpleDateFormat(
+                "EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.US)
+                .format(new java.util.Date());
+        return d;
     }
 
     // ------------------------------------------------------- export / import

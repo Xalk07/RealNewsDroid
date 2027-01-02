@@ -334,6 +334,25 @@
             }
         }
 
+        /* Link taps are routed through a custom scheme so the app's
+           shouldOverrideUrlLoading always sees them, even on WebViews
+           whose native link hit-testing is unreliable. */
+        function setupLinkTaps() {
+            document.addEventListener('click', function (e) {
+                var el = e.target;
+                while (el && el.tagName !== 'A') el = el.parentElement;
+                if (!el) return;
+                var href = el.getAttribute('href');
+                if (!href) return;
+                if (href.indexOf('realnews-img:') === 0
+                        || href.indexOf('realnews-open:') === 0
+                        || href.indexOf('#') === 0
+                        || href.indexOf('javascript:') === 0) return;
+                e.preventDefault();
+                window.location.href = 'realnews-open://' + encodeURIComponent(href);
+            }, false);
+        }
+
         /* ------------------------------------------------- e-ink pager ----- */
         var RN_PAGER = {
             LONG_PRESS_MS: 500,
@@ -442,10 +461,12 @@
 
         document.addEventListener('DOMContentLoaded', function () {
             setupImageClicks();
+            setupLinkTaps();
             RN_PAGER.init();
         }, false);
         window.onload = function () {
             setupImageClicks();
+            setupLinkTaps();
             RN_PAGER.init();
         };
     </script>

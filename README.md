@@ -1,4 +1,4 @@
-# RealNewsDroid
+# RealNewsDroid [![GitHub all releases](https://img.shields.io/github/downloads/xalk07/RealNewsDroid/total)](https://github.com/xalk07/RealNewsDroid/releases)
 
 Universal **RSS / Atom / RDF feed reader for Android**, a port of
 [RealNews for iOS 6](https://github.com/nulldevv/samjecko/tree/main/realnews-ios6)

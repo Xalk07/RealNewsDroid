@@ -130,4 +130,9 @@
     <string name="import_feeds">Import kanálů</string>
     <string name="import_result">Přidáno: %d.\nJiž existují: %d.</string>
     <string name="import_empty">Ve schránce není seznam kanálů. Zkopírujte JSON export aplikace nebo zadejte jednu URL kanálu na řádek.</string>
+
+    <!-- Feed row: "Updated: just now. New: 1" + favicon refresh -->
+    <string name="updated_new">Aktualizováno: %1$s. Nových: %2$d</string>
+    <string name="refresh_favicon">Obnovit favicon</string>
+    <string name="favicon_refreshing">Obnovuji favicon…</string>
 </resources>

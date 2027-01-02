@@ -130,4 +130,9 @@
     <string name="import_feeds">Импорт лент</string>
     <string name="import_result">Добавлено: %d.\nУже существуют: %d.</string>
     <string name="import_empty">В буфере обмена нет списка лент. Скопируйте JSON-экспорт приложения или укажите по одной ссылке на строку.</string>
+
+    <!-- Feed row: "Updated: just now. New: 1" + favicon refresh -->
+    <string name="updated_new">Обновлено: %1$s. Новых: %2$d</string>
+    <string name="refresh_favicon">Обновить фавикон</string>
+    <string name="favicon_refreshing">Обновление фавикона…</string>
 </resources>

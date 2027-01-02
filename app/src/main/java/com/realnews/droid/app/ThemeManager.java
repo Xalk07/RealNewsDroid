@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.view.View;
 
 import com.realnews.droid.R;
@@ -208,30 +209,48 @@ public final class ThemeManager {
     // ------------------------------------------------------------- action bar
 
     /**
-     * Style an action bar for the current theme. In e-ink:
-     *   - screens with up-navigation show the app icon in black and white
-     *     (the icon doubles as the back affordance, so it stays);
-     *   - the main screen hides the icon entirely.
-     * Colored themes keep the orange brand bar with the normal icon.
+     * Style an action bar for the current theme.
+     *
+     * The main screen hides the app logo in EVERY theme - the logo's slot is
+     * what pushed the menu buttons into the overflow on roomy phones.
+     * Screens with up-navigation keep the logo as the back affordance,
+     * picked by Android version: a crisp vector on 8+ (orange for
+     * light/black, framed monochrome for e-ink), the rounded PNG
+     * (orange or grayscale) on older devices.
      */
     public static void styleActionBar(Context ctx, android.app.ActionBar ab, boolean upNavigation) {
         if (ab == null) return;
         ab.setBackgroundDrawable(actionBarBackground(ctx));
         if (upNavigation) {
             ab.setDisplayHomeAsUpEnabled(true);
-        }
-        if (isEink()) {
-            if (upNavigation) {
+            Drawable logo = barLogo(ctx);
+            if (logo != null) {
                 try {
-                    @SuppressWarnings("deprecation")
-                    android.graphics.drawable.Drawable bw =
-                            ctx.getResources().getDrawable(com.realnews.droid.R.drawable.ic_launcher_bw);
-                    if (bw != null) ab.setIcon(bw.mutate());
+                    ab.setIcon(logo.mutate());
                 } catch (Throwable ignore) {
                 }
-            } else {
-                ab.setDisplayShowHomeEnabled(false);
             }
+        } else {
+            ab.setDisplayShowHomeEnabled(false);
+        }
+    }
+
+    /** The action bar logo for the current theme and Android version. */
+    @SuppressWarnings("deprecation")
+    private static Drawable barLogo(Context ctx) {
+        try {
+            if (isEink()) {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    return ctx.getResources().getDrawable(R.drawable.ic_logo_bar_eink);
+                }
+                return ctx.getResources().getDrawable(R.drawable.ic_launcher_bw);
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                return ctx.getResources().getDrawable(R.drawable.ic_logo_bar);
+            }
+            return ctx.getResources().getDrawable(R.mipmap.ic_launcher);
+        } catch (Throwable t) {
+            return null;
         }
     }
 }

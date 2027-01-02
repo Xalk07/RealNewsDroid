@@ -22,6 +22,32 @@ public final class AppLocale {
     private AppLocale() {
     }
 
+    /**
+     * The device's own locale, captured once at process start BEFORE any
+     * override is applied. It has to be cached: after Locale.setDefault()
+     * (or the pre-N in-place resources update) the "system" locale is no
+     * longer observable - LocaleList.getDefault() puts the default first -
+     * which used to make System → Русский → System stick on Russian.
+     */
+    private static volatile Locale deviceLocale;
+
+    /** Call from Application.attachBaseContext before any wrap(). */
+    public static void captureDeviceLocale() {
+        if (deviceLocale != null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 24) {
+                deviceLocale = android.os.LocaleList.getDefault().get(0);
+            }
+        } catch (Throwable ignore) {
+        }
+        if (deviceLocale == null) {
+            try {
+                deviceLocale = Resources.getSystem().getConfiguration().locale;
+            } catch (Throwable ignore) {
+            }
+        }
+    }
+
     /** Read the saved language tag with the raw base context. */
     public static String savedTag(Context base) {
         try {
@@ -53,9 +79,11 @@ public final class AppLocale {
         return base;
     }
 
-    /** The locale for a tag; "system" resolves to the device locale. */
+    /** The locale for a tag; "system" resolves to the captured device locale. */
     public static Locale localeFor(String tag) {
         if (tag == null || tag.equals("system")) {
+            Locale captured = deviceLocale;
+            if (captured != null) return captured;
             if (Build.VERSION.SDK_INT >= 24) {
                 try {
                     return android.os.LocaleList.getDefault().get(0);

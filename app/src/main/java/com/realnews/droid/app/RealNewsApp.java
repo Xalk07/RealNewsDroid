@@ -24,6 +24,9 @@ public class RealNewsApp extends Application {
 
     @Override
     protected void attachBaseContext(Context base) {
+        // Remember the device's real locale before any override touches it,
+        // so "System" in Settings → Language always returns to it.
+        AppLocale.captureDeviceLocale();
         // Apply the in-app language override before any resources are used.
         super.attachBaseContext(AppLocale.wrap(base));
     }

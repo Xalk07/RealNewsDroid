@@ -19,6 +19,10 @@ public class Feed {
     public String lastError;
     public String iconURL;
     public boolean iconBackgroundEnabled = true;
+    /** Items that arrived with the last refresh ("Обновлено: … Новых: N"). */
+    public int newCount;
+    /** Built-in feed: cannot be deleted, but can be reordered. */
+    public boolean pinned;
     public List<FeedItem> items = new ArrayList<FeedItem>();
     public Map<String, Object> channelExtraData = new HashMap<String, Object>();
 
@@ -41,6 +45,8 @@ public class Feed {
         MiniJson.put(m, "iconURL", iconURL);
         MiniJson.put(m, "iconBackgroundEnabled", iconBackgroundEnabled);
         if (lastUpdated > 0) MiniJson.put(m, "lastUpdated", lastUpdated);
+        if (newCount > 0) MiniJson.put(m, "newCount", newCount);
+        MiniJson.put(m, "pinned", pinned);
         MiniJson.put(m, "channelExtraData", channelExtraData);
         List<Object> arr = new ArrayList<Object>(items.size());
         for (FeedItem it : items) arr.add(it.toJsonObject());
@@ -63,6 +69,8 @@ public class Feed {
         f.iconBackgroundEnabled = m.containsKey("iconBackgroundEnabled")
                 ? MiniJson.bool(m, "iconBackgroundEnabled") : true;
         f.lastUpdated = MiniJson.lng(m, "lastUpdated");
+        f.newCount = (int) MiniJson.lng(m, "newCount");
+        f.pinned = MiniJson.bool(m, "pinned");
         Object extra = m.get("channelExtraData");
         if (extra instanceof Map) f.channelExtraData = (Map<String, Object>) extra;
         Object its = m.get("items");

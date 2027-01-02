@@ -250,7 +250,40 @@ public class FeedStore {
             populateDefaultFeeds();
             save();
         }
+        ensurePinnedFeed();
     }
+
+    /**
+     * The app's own release-notes feed is a permanent fixture for every
+     * install (new and old): it is added when missing, cannot be deleted,
+     * but moves freely through the list like any other feed.
+     */
+    private void ensurePinnedFeed() {
+        if (!pinnedEnsureEnabled) return;
+        synchronized (this) {
+            for (Feed f : feeds) {
+                if (PINNED_FEED_URL.equalsIgnoreCase(f.url)) {
+                    if (!f.pinned) {
+                        f.pinned = true;
+                        save();
+                    }
+                    return;
+                }
+            }
+            Feed p = new Feed(PINNED_FEED_URL, "RealNewsDroid releases");
+            p.category = "News";
+            p.pinned = true;
+            feeds.add(p);
+        }
+        save();
+    }
+
+    /** Test hook: disable the pinned-feed injection for JVM tests. */
+    static boolean pinnedEnsureEnabled = true;
+
+    /** The permanent, undeletable release-notes feed. */
+    public static final String PINNED_FEED_URL =
+            "https://github.com/Xalk07/RealNewsDroid/releases.atom";
 
     private void populateDefaultFeeds() {
         Object[][] defaults = {
@@ -360,6 +393,7 @@ public class FeedStore {
 
     /** Runs on the caller's thread; callback also on the caller's thread. */
     public synchronized void removeFeed(Feed feed) {
+        if (feed == null || feed.pinned) return; // the pinned feed stays
         feeds.remove(feed);
         save();
         notifyFeedsChanged();
@@ -464,9 +498,19 @@ public class FeedStore {
         if (parsed.iconURL != null && parsed.iconURL.length() > 0) {
             target.iconURL = parsed.iconURL;
         }
+        // "Новых: N" is the growth of the UNREAD count through this refresh,
+        // measured after the retention filter: was 4 unread, a new article
+        // arrived, 5 now -> "Новых: 1". Items the feed re-lists but retention
+        // filters out again never count (that was the 5438 bug).
+        int unreadBefore = target.unreadCount();
+
         target.lastUpdated = System.currentTimeMillis();
         target.lastError = null;
         target.mergeItems(parsed.items, maxItemsPerFeed);
+        purgeOldArticlesInFeed(target);
+
+        int unreadAfter = target.unreadCount();
+        target.newCount = Math.max(0, unreadAfter - unreadBefore);
     }
 
     public void refreshFeed(final Feed feed, final boolean saveAfter, final Callback<Boolean> completion) {
@@ -476,7 +520,7 @@ public class FeedStore {
                 FeedParser.Result parsed = fetchAndParse(feed.url);
                 if (parsed.ok()) {
                     synchronized (FeedStore.this) {
-                        applyParsedFeed(feed, parsed.feed);
+                        applyParsedFeed(feed, parsed.feed); // purges + counts inside
                     }
                     if (saveAfter) save();
                     notifyFeedUpdated(feed);
@@ -524,6 +568,10 @@ public class FeedStore {
                             FeedParser.Result parsed = fetchAndParse(f.url);
                             if (parsed.ok()) {
                                 synchronized (FeedStore.this) {
+                                    // Retention runs inside, BEFORE the
+                                    // announcement: the unread badge shows its
+                                    // final value immediately and "Новых: N"
+                                    // counts only what survived the filter.
                                     applyParsedFeed(f, parsed.feed);
                                 }
                             } else {
@@ -610,18 +658,24 @@ public class FeedStore {
     /** Remove articles older than the retention window; starred items are kept. */
     public void purgeOldArticles() {
         if (retentionDays <= 0) return;
-        long cutoff = System.currentTimeMillis() - retentionDays * 86400000L;
         synchronized (this) {
             for (Feed f : feeds) {
-                List<FeedItem> kept = new ArrayList<FeedItem>(f.items.size());
-                for (FeedItem it : f.items) {
-                    if (it.isFavorite || it.publishDate == 0 || it.publishDate >= cutoff) {
-                        kept.add(it);
-                    }
-                }
-                f.items = kept;
+                purgeOldArticlesInFeed(f);
             }
         }
+    }
+
+    /** The retention purge for one feed (callers hold the monitor). */
+    void purgeOldArticlesInFeed(Feed f) {
+        if (retentionDays <= 0 || f == null) return;
+        long cutoff = System.currentTimeMillis() - retentionDays * 86400000L;
+        List<FeedItem> kept = new ArrayList<FeedItem>(f.items.size());
+        for (FeedItem it : f.items) {
+            if (it.isFavorite || it.publishDate == 0 || it.publishDate >= cutoff) {
+                kept.add(it);
+            }
+        }
+        f.items = kept;
     }
 
     // ------------------------------------------------------------------- cache
@@ -690,12 +744,30 @@ public class FeedStore {
         refreshExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                resolveIconInBackground(feed);
+                resolveIconInBackground(feed, force);
             }
         });
     }
 
-    private void resolveIconInBackground(Feed feed) {
+    /**
+     * Long-press "Refresh favicon": re-run the full quality search for this
+     * one feed, ignoring whatever icon is saved now (the site may have
+     * changed it). The best candidate found is saved and announced.
+     */
+    public void refreshFeedIcon(final Feed feed) {
+        if (feed == null || feed.url == null) return;
+        synchronized (iconResolutionTried) {
+            iconResolutionTried.remove(feed.url.toLowerCase());
+        }
+        refreshExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                resolveIconInBackground(feed, false);
+            }
+        });
+    }
+
+    private void resolveIconInBackground(Feed feed, boolean includeSaved) {
         // Icon downloads get a tighter cap than feed fetches: they are small
         // files, and a stalled candidate must not hold the whole pass.
         int t = Math.min(networkTimeout, 8);
@@ -705,8 +777,10 @@ public class FeedStore {
                 new ArrayList<FaviconResolver.Candidate>();
         java.util.Set<String> seen = new java.util.HashSet<String>();
 
-        // The currently saved icon always participates: it may be the best.
-        if (feed.iconURL != null && feed.iconURL.length() > 0) {
+        // The currently saved icon participates only in the one-time
+        // upgrade pass (where it must not lose to a smaller fresh icon);
+        // an explicit "Refresh favicon" wants a brand-new search instead.
+        if (includeSaved && feed.iconURL != null && feed.iconURL.length() > 0) {
             candidates.add(new FaviconResolver.Candidate(feed.iconURL, 0, false));
             seen.add(feed.iconURL);
         }

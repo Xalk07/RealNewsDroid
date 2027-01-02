@@ -227,6 +227,17 @@ public final class HtmlUtil {
     }
 
     /**
+     * Remove target="_blank" attributes from links. Old WebViews silently
+     * swallow clicks on such links (no onCreateWindow by default), which
+     * made Habr's "Читать далее" dead; with the attribute gone the tap
+     * reaches shouldOverrideUrlLoading and opens the browser.
+     */
+    public static String stripTargetBlank(String html) {
+        if (html == null || html.indexOf("target") < 0) return html;
+        return html.replaceAll("(?i)\\s+target\\s*=\\s*([\"'])_blank\\1", "");
+    }
+
+    /**
      * True when the content contains no HTML markup at all, i.e. it is plain
      * text where line breaks are meaningful (e.g. the CBR currency feed lists
      * one currency per line). Only &lt; starting a tag counts; stray bare "<3"

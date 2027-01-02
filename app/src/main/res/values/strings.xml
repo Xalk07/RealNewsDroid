@@ -130,4 +130,9 @@
     <string name="import_feeds">Import feeds</string>
     <string name="import_result">Added: %d.\nAlready present: %d.</string>
     <string name="import_empty">The clipboard has no feed list. Copy the app\'s JSON export or put one feed URL per line.</string>
+
+    <!-- Feed row: "Updated: just now. New: 1" + favicon refresh -->
+    <string name="updated_new">Updated: %1$s. New: %2$d</string>
+    <string name="refresh_favicon">Refresh favicon</string>
+    <string name="favicon_refreshing">Refreshing favicon…</string>
 </resources>
